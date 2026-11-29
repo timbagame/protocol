@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkCoverage, main } from "./check-coverage";
+import { checkCoverage, isInScope, main, trackedFiles } from "./check-coverage";
 
 async function git(root: string, ...args: string[]): Promise<void> {
   const result = Bun.spawnSync(["git", ...args], { cwd: root, stderr: "pipe" });
@@ -53,6 +53,9 @@ test("enforces the threshold and validates merged LCOV reports", async () => {
     });
     expect((await checkCoverage(config, [full], root)).passed).toBe(true);
     expect((await checkCoverage(config, [low, rest], root)).passed).toBe(true);
+    const windows = join(root, "windows.info");
+    await writeFile(windows, report(lines(100), "src\\a.ts"));
+    expect((await checkCoverage(config, [windows], root)).passed).toBe(true);
 
     const bad = join(root, "bad.info");
     await writeFile(bad, "SF:src/a.ts\nDA:1,-1\nend_of_record\n");
@@ -118,7 +121,17 @@ test("resolves report paths and rejects unusable inputs", async () => {
       `No scoped line data in ${outside}`,
     );
 
-    for (const entry of ["DA:x,1", "DA:1,y", "DA:1", "DA:0,1"]) {
+    for (const entry of [
+      "DA:x,1",
+      "DA:1,y",
+      "DA:1",
+      "DA:0,1",
+      "DA:00,1",
+      "DA:-1,1",
+      "DA:1,-1",
+      "DA:1,1x",
+      "DA:x,DA:1,1",
+    ]) {
       const invalid = join(root, "invalid.info");
       await writeFile(invalid, `SF:src/a.ts\n${entry}\nend_of_record\n`);
       await expect(checkCoverage(config, [invalid], root)).rejects.toThrow(
@@ -222,4 +235,92 @@ test("main reports the gate result through its exit code and output", async () =
     error.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("scope roots, exclusions and globs", () => {
+  const scope = (roots: string[], exclude?: string[]) => (path: string) =>
+    isInScope(path, { roots, extensions: [".ts"], exclude });
+  expect(scope(["."])("a.ts")).toBe(true);
+  expect(scope(["./"])("a.ts")).toBe(true);
+  expect(scope(["src//"])("src/a.ts")).toBe(true);
+  expect(scope(["src/sub/"])("src/sub/a.ts")).toBe(true);
+  expect(scope(["src/a.ts"])("src/a.ts")).toBe(true);
+  expect(scope(["src"])("srcs/a.ts")).toBe(false);
+  expect(scope(["src"])("src/a.ts")).toBe(true);
+  const excluded = scope(["src"], ["src/?.ts", "src/gen/*"]);
+  expect(excluded("src/a.ts")).toBe(false);
+  expect(excluded("src/ab.ts")).toBe(true);
+  expect(excluded("src/gen/x/y.ts")).toBe(false);
+  // Other glob characters are literal.
+  expect(scope(["src"], ["src/a+.ts"])("src/aa.ts")).toBe(true);
+});
+
+test("reads LCOV records, their extra fields and every extension", async () => {
+  const root = await repository("timba-coverage-records-");
+  try {
+    expect(trackedFiles(root)).toEqual(["src/a.ts"]);
+    const config = { roots: ["src"], extensions: [".rs", ".ts"] };
+    const records = join(root, "records.info");
+    await writeFile(
+      records,
+      [
+        "TN:",
+        "SF:src/a.ts",
+        "FN:1,main",
+        "FNF:1",
+        "DA:1,12,checksum",
+        "end_of_record",
+        // Line data outside a record belongs to no file.
+        "DA:2,0",
+        "SF:src/a.ts",
+        "DA:1,0",
+        // A record for a file out of scope, with no end_of_record before it.
+        "SF:../elsewhere/b.ts",
+        "DA:3,0",
+        "end_of_record",
+        "",
+      ].join("\n"),
+    );
+    expect(await checkCoverage(config, [records], root)).toEqual({
+      threshold: 100,
+      covered: 1,
+      total: 1,
+      percent: 100,
+      missing: [],
+      passed: true,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("lists every missing file", async () => {
+  const root = await repository("timba-coverage-missing-");
+  try {
+    await writeFile(join(root, "src/c.ts"), "synthetic");
+    await writeFile(join(root, "src/b.ts"), "synthetic");
+    await git(root, "add", ".");
+    const full = join(root, "full.info");
+    await writeFile(full, report(lines(100)));
+    expect(
+      (
+        await checkCoverage(
+          { roots: ["src"], extensions: [".ts"] },
+          [full],
+          root,
+        )
+      ).missing,
+    ).toEqual(["src/b.ts", "src/c.ts"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("runs main with its own arguments when started as a script", () => {
+  const run = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, "check-coverage.ts"),
+  ]);
+  expect(run.exitCode).toBe(2);
+  expect(run.stderr.toString()).toContain("Usage:");
 });

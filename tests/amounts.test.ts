@@ -56,6 +56,17 @@ describe("exact token amounts", () => {
       expect(() => formatTokenAmount(1n, decimals)).toThrow(TokenAmountError);
     }
     expect(() => formatTokenAmount(-1n, 9)).toThrow(TokenAmountError);
+    let error: unknown;
+    try {
+      formatTokenAmount(-1n, 9);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      name: "TokenAmountError",
+      code: "format",
+      message: "Amount must be non-negative",
+    });
   });
 
   test("accepts exactly the same formats as the previous pattern", () => {

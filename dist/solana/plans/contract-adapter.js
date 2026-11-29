@@ -55,7 +55,7 @@ export function createContractAdapter(version, programId) {
         const setup = createAssociatedTokenAccountIdempotentInstruction(refund ? authority : input.player, playerTokenAccount, input.player, input.tokenMint, TOKEN_PROGRAM_ID);
         const instructions = [setup];
         if (!refund && isWrappedSol(input.tokenMint)) {
-            if (!input.tokenAmount || input.tokenAmount <= 0n) {
+            if (input.tokenAmount === undefined || input.tokenAmount <= 0n) {
                 throw new Error("SOL joins require a positive stake amount");
             }
             instructions.push(...(await buildWrapSolInstructions(input.player, input.tokenAmount)).instructions.slice(1));

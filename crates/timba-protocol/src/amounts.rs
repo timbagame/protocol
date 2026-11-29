@@ -57,7 +57,8 @@ pub fn format_token_amount(value: u128, decimals: u32) -> Result<String, TokenAm
     }
     let d = decimals as usize;
     let digits = value.to_string();
-    let padded = if digits.len() < d + 1 { format!("{}{}", "0".repeat(d + 1 - digits.len()), digits) } else { digits };
+    // At least one whole digit: 5 with 2 decimals is "005", so "0.05".
+    let padded = format!("{digits:0>width$}", width = d + 1);
     let (whole, fraction) = padded.split_at(padded.len() - d);
     let fraction = fraction.trim_end_matches('0');
     Ok(if fraction.is_empty() { whole.to_string() } else { format!("{whole}.{fraction}") })
@@ -97,6 +98,9 @@ mod tests {
         assert_eq!(format_token_amount(0, 6).unwrap(), "0");
         assert_eq!(format_token_amount(1, 6).unwrap(), "0.000001");
         assert_eq!(format_token_amount(1_500_000, 6).unwrap(), "1.5");
+        assert_eq!(format_token_amount(5, 1).unwrap(), "0.5");
+        assert_eq!(format_token_amount(123, 3).unwrap(), "0.123");
+        assert_eq!(format_token_amount(1234, 3).unwrap(), "1.234");
         assert_eq!(format_token_amount(42, 0).unwrap(), "42");
         assert!(format_token_amount(1, 256).is_err());
         assert_eq!(tokens_to_amount(1_500_000, 6), 1.5);

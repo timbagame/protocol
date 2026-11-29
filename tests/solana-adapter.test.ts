@@ -34,7 +34,7 @@ const GAME = address("5QwKMyvKrbzRbnSKDmgiPstaw2E5mteKmL5ufYXDvS4Z");
 const adapterV030 = createContractAdapter("0.3.0", PROGRAM_ID);
 const addressEncoder = getAddressEncoder();
 
-function gameAccount() {
+function gameAccount(gameType = 0, totalAmount = 5_000_000n) {
   const data = Buffer.alloc(
     8 + 32 + 1 + 8 + 4 + 4 + 4 + 32 + 8 + 8 + 8 + 1 + 8 + 4 + 32,
   );
@@ -56,7 +56,7 @@ function gameAccount() {
   };
   bytes(GAME_DISCRIMINATOR);
   bytes(addressEncoder.encode(CREATOR));
-  u8(0);
+  u8(gameType);
   u64(5_000_000n);
   u32(4);
   u32(2);
@@ -66,7 +66,7 @@ function gameAccount() {
   u64(300n);
   u64(999n);
   u8(0);
-  u64(5_000_000n);
+  u64(totalAmount);
   u32(1);
   bytes(addressEncoder.encode(CREATOR));
   return data;
@@ -77,6 +77,43 @@ describe("Timba contract adapter", () => {
     const game = adapterV030.decodeGame(GAME, gameAccount());
     expect(game.participantAddresses).toEqual([CREATOR]);
     expect(game.stakeAmount).toBe(5_000_000n);
+  });
+
+  test("maps every game field, and the stake and prize by game type", () => {
+    const base = {
+      address: GAME,
+      creator: CREATOR,
+      tokenMint: MINT,
+      currentPlayers: 1,
+      minPlayers: 2,
+      maxPlayers: 4,
+      isPrivate: false,
+      createdAt: 100,
+      expiresAt: 400,
+      creationSignature: "",
+      lastSlot: 999n,
+      participantAddresses: [CREATOR],
+    };
+    expect(adapterV030.decodeGame(GAME, gameAccount(0, 7_000_000n))).toEqual({
+      ...base,
+      type: "coinflip",
+      stakeAmount: 5_000_000n,
+      prizeAmount: 7_000_000n,
+    });
+    expect(adapterV030.decodeGame(GAME, gameAccount(1, 7_000_000n))).toEqual({
+      ...base,
+      type: "giveaway",
+      stakeAmount: 0n,
+      prizeAmount: 5_000_000n,
+    });
+  });
+
+  test("v0.2 refunds go to the given program", async () => {
+    const plan = await createContractAdapter(
+      "0.2.0",
+      PROGRAM_ID,
+    ).buildRefundPlan({ game: GAME, player: CREATOR, tokenMint: MINT });
+    expect(plan.instructions.at(-1)?.programAddress).toBe(PROGRAM_ID);
   });
 
   test("uses the canonical v0.3 join accounts", async () => {

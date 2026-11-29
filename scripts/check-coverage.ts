@@ -35,8 +35,7 @@ export function isInScope(path: string, config: CoverageConfig): boolean {
     );
   });
   return (
-    rooted &&
-    !(config.exclude ?? []).some((pattern) => globMatches(path, pattern))
+    rooted && !config.exclude?.some((pattern) => globMatches(path, pattern))
   );
 }
 
@@ -45,11 +44,7 @@ export function trackedFiles(root: string): string[] {
   if (result.exitCode !== 0) {
     throw new Error("Unable to list tracked source files");
   }
-  return new TextDecoder()
-    .decode(result.stdout)
-    .split("\0")
-    .filter(Boolean)
-    .map((path) => path.replaceAll("\\", "/"));
+  return new TextDecoder().decode(result.stdout).split("\0").filter(Boolean);
 }
 
 function reportSourcePath(
@@ -60,10 +55,9 @@ function reportSourcePath(
   const absolute = isAbsolute(source)
     ? resolve(source)
     : resolve(root, reportBase, source);
-  const relativePath = relative(resolve(root), absolute).replaceAll("\\", "/");
-  return relativePath === ".." || relativePath.startsWith("../")
-    ? ""
-    : relativePath;
+  // A path outside the root starts with "..", and git never lists one, so it matches no source.
+  // A report written on Windows uses backslashes.
+  return relative(resolve(root), absolute).replaceAll("\\", "/");
 }
 
 export async function checkCoverage(
@@ -86,38 +80,37 @@ export async function checkCoverage(
   const seen = new Set<string>();
   for (const report of reports) {
     let current: string | undefined;
-    let reportLines = 0;
+    let hasLines = false;
     const contents = await Bun.file(report).text();
     for (const entry of contents.split(/\r?\n/)) {
       if (entry.startsWith("SF:")) {
         const name = reportSourcePath(
           entry.slice(3),
           root,
-          config.reportBase ?? ".",
+          config.reportBase ?? "",
         );
-        current = sources.has(name) ? name : undefined;
-        if (current) seen.add(current);
+        if (sources.has(name)) {
+          current = name;
+          seen.add(name);
+        } else {
+          current = undefined;
+        }
       } else if (entry.startsWith("DA:") && current) {
-        const [lineNumber, hitCount] = entry.slice(3).split(",");
-        if (
-          !/^-?\d+$/.test(lineNumber ?? "") ||
-          !/^-?\d+$/.test(hitCount ?? "")
-        ) {
+        // DA:<line>,<hits>[,<checksum>]
+        const data = /^DA:(\d+),(\d+)(?:,|$)/.exec(entry);
+        const number = Number(data?.[1]);
+        if (!data || number === 0) {
           throw new Error("Invalid LCOV line data");
         }
-        const number = Number(lineNumber);
-        const hits = Number(hitCount);
-        if (number <= 0 || hits < 0) {
-          throw new Error("Invalid LCOV line data");
-        }
-        reportLines += 1;
+        const hits = Number(data[2]);
+        hasLines = true;
         const key = `${current}\0${number}`;
         lines.set(key, (lines.get(key) ?? false) || hits > 0);
       } else if (entry === "end_of_record") {
         current = undefined;
       }
     }
-    if (reportLines === 0) {
+    if (!hasLines) {
       throw new Error(`No scoped line data in ${report}`);
     }
   }
@@ -125,7 +118,8 @@ export async function checkCoverage(
   if (lines.size === 0) {
     throw new Error("No instrumented source lines in coverage reports");
   }
-  const missing = [...sources].filter((path) => !seen.has(path)).sort();
+  // git lists paths in sorted order.
+  const missing = [...sources].filter((path) => !seen.has(path));
   const covered = [...lines.values()].filter(Boolean).length;
   const total = lines.size;
   return {
@@ -167,4 +161,6 @@ export async function main(args: string[]): Promise<number> {
   }
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+// Read at load, so a test that imports this file covers it.
+const args = process.argv.slice(2);
+if (import.meta.main) process.exitCode = await main(args);

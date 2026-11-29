@@ -162,7 +162,9 @@ export function evaluateTokenPolicy(policies, mint, amount) {
         return { accepted: false, code: "unsupported_mint" };
     if (!policy.enabled)
         return { accepted: false, code: "token_disabled", policy };
-    if (amount !== undefined && amount < BigInt(policy.acceptedMinimumAmountRaw))
+    const minimum = BigInt(policy.acceptedMinimumAmountRaw);
+    // No amount is never below the minimum.
+    if ((amount ?? minimum) < minimum)
         return { accepted: false, code: "amount_below_minimum", policy };
     return { accepted: true, policy };
 }

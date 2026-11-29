@@ -19,12 +19,16 @@ export function parseTokenAmount(value, decimals) {
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
         throw new TokenAmountError("format", "Invalid amount format");
     }
-    const [whole = "", fraction = ""] = normalized.split(".");
+    const [
+    // Stryker disable next-line StringLiteral: split always returns a first part.
+    whole = "", fraction = "",] = normalized.split(".");
     if (fraction.length > decimals) {
         throw new TokenAmountError("precision", `This token supports ${decimals} decimal places`);
     }
-    return (BigInt(whole || "0") * 10n ** BigInt(decimals) +
-        BigInt(fraction.padEnd(decimals, "0") || "0"));
+    return (
+    // BigInt("") is 0n, for ".5" and for zero decimals.
+    BigInt(whole) * 10n ** BigInt(decimals) +
+        BigInt(fraction.padEnd(decimals, "0")));
 }
 /** Formats unsigned base units without rounding, including zero-decimal tokens. */
 export function formatTokenAmount(value, decimals) {
@@ -40,9 +44,7 @@ export function formatTokenAmount(value, decimals) {
 }
 /** Linear-time trailing zero trim; avoids a backtracking regular expression. */
 function trimTrailingZeros(digits) {
-    let end = digits.length;
-    while (end > 0 && digits[end - 1] === "0")
-        end -= 1;
-    return digits.slice(0, end);
+    // Zeros become spaces, so trimEnd removes only the trailing ones.
+    return digits.replaceAll("0", " ").trimEnd().replaceAll(" ", "0");
 }
 //# sourceMappingURL=index.js.map

@@ -119,7 +119,7 @@ export function createContractAdapter(
 
     const instructions: Instruction[] = [setup];
     if (!refund && isWrappedSol(input.tokenMint)) {
-      if (!input.tokenAmount || input.tokenAmount <= 0n) {
+      if (input.tokenAmount === undefined || input.tokenAmount <= 0n) {
         throw new Error("SOL joins require a positive stake amount");
       }
       instructions.push(

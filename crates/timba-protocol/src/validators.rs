@@ -96,6 +96,10 @@ mod tests {
         assert!(!is_strict_base64("AAA"));
         assert!(!is_strict_base64("AA==AAAA"));
         assert!(!is_base64_transaction(""));
+        assert!(is_base64_transaction("AQID"));
+        assert!(is_base64_transaction(&"A".repeat(16_384)));
+        assert!(!is_base64_transaction(&"A".repeat(16_388)));
+        assert!(!is_base64_transaction("AQI"));
     }
 
     #[test]

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { getBase58Decoder } from "@solana/kit";
 import { z } from "zod";
 import {
   Base64TransactionSchema,
   ApiErrorSchema,
+  Hex32Schema,
   ProtocolHttpError,
   ProtocolResponseError,
   SimpleApiErrorSchema,
@@ -129,6 +131,56 @@ describe("common wire values", () => {
     expect(String(Base64TransactionSchema.parse("AQIDBA=="))).toBe("AQIDBA==");
     expect(() => Base64TransactionSchema.parse("***")).toThrow();
   });
+
+  test("decodes base58 to count bytes, with each leading 1 as a zero byte", () => {
+    const base58 = getBase58Decoder();
+    const bytes = (first: number[]) =>
+      Uint8Array.from({ length: 32 }, (_, index) => first[index] ?? 0x5a);
+    // A top byte below 0x10 has an odd number of hex digits.
+    for (const address of [
+      base58.decode(bytes([0x01])),
+      base58.decode(bytes([0, 0, 0x07])),
+    ]) {
+      expect(String(SolanaAddressSchema.parse(address))).toBe(address);
+    }
+    // Characters outside the alphabet, where the rest would decode to 32 bytes.
+    for (const character of ["0", "O", "I", "l", " "]) {
+      expect(
+        SolanaAddressSchema.safeParse(ADDRESS.slice(0, -1) + character).success,
+      ).toBe(false);
+    }
+    expect(
+      SolanaAddressSchema.safeParse("2".repeat(32)).error?.issues,
+    ).toMatchObject([
+      { code: "custom", message: "Solana address must decode to 32 bytes" },
+    ]);
+    expect(
+      SolanaSignatureSchema.safeParse("2".repeat(64)).error?.issues,
+    ).toMatchObject([
+      { code: "custom", message: "Solana signature must decode to 64 bytes" },
+    ]);
+  });
+
+  test("rejects very long base58 text without decoding it", () => {
+    // Only the length issue: the decode check after it never runs.
+    for (const schema of [SolanaAddressSchema, SolanaSignatureSchema]) {
+      const issues = schema.safeParse("z".repeat(100_000)).error?.issues;
+      expect(issues?.map((issue) => issue.code)).toEqual(["too_big"]);
+    }
+  });
+
+  test("accepts exactly 64 hex digits", () => {
+    const hex = "aB".repeat(32);
+    expect(String(Hex32Schema.parse(hex))).toBe(hex);
+    expect(() => Hex32Schema.parse(`z${"a".repeat(63)}`)).toThrow();
+    expect(() => Hex32Schema.parse(`${"a".repeat(63)}z`)).toThrow();
+  });
+
+  test("names the u64 overflow", () => {
+    expect(
+      U64StringSchema.safeParse("18446744073709551616").error?.issues,
+    ).toMatchObject([{ code: "custom", message: "Value exceeds u64" }]);
+  });
 });
 
 describe("typed REST client", () => {
@@ -180,7 +232,66 @@ describe("typed REST client", () => {
       "Bearer synthetic-token",
     );
     expect(requests[0]?.headers.get("x-client")).toBe("protocol-test");
+    expect(requests[0]?.headers.get("accept")).toBe("application/json");
+    expect(requests[0]?.headers.get("content-type")).toBe("application/json");
     expect(await requests[0]?.json()).toEqual({ amount: 7 });
+  });
+
+  test("requires a base URL", () => {
+    expect(() => createRestClient(contract, { baseUrl: " " })).toThrow(
+      new TypeError("baseUrl must not be empty"),
+    );
+  });
+
+  test("builds URLs from numbers, paths without a leading slash and loose queries", async () => {
+    const requests: Request[] = [];
+    const loose = {
+      list: defineEndpoint({
+        method: "GET",
+        authenticated: false,
+        path: "games/:id/list",
+        params: z.strictObject({ id: z.number() }),
+        query: z.record(z.string(), z.unknown()),
+        responses: { 200: z.unknown() },
+      }),
+      nullParams: defineEndpoint({
+        method: "GET",
+        authenticated: false,
+        path: "/games/:id",
+        params: z.null(),
+        responses: { 200: z.unknown() },
+      }),
+      nullQuery: defineEndpoint({
+        method: "GET",
+        authenticated: false,
+        path: "/games",
+        query: z.null(),
+        responses: { 200: z.unknown() },
+      }),
+    } as const;
+    const client = createRestClient(loose, {
+      baseUrl: "https://service.test/",
+      fetch: async (input, init) => {
+        requests.push(new Request(input, init));
+        return Response.json(null);
+      },
+    });
+
+    await client.list({
+      params: { id: 7 },
+      query: { skip: undefined, none: null, s: "x", n: 2, b: false },
+    });
+    await client.nullQuery({ query: null });
+    expect(requests.map((request) => request.url)).toEqual([
+      "https://service.test/games/7/list?s=x&n=2&b=false",
+      "https://service.test/games",
+    ]);
+    expect(requests[0]?.headers.get("accept")).toBe("application/json");
+    expect(requests[0]?.headers.get("content-type")).toBeNull();
+    expect(requests[0]?.body).toBeNull();
+    await expect(client.nullParams({ params: null })).rejects.toThrow(
+      "Missing path parameter: id",
+    );
   });
 
   test("layers per-request headers between client defaults and endpoint headers", async () => {
@@ -262,6 +373,17 @@ describe("typed REST client", () => {
         body: { amount: 1 },
       }),
     ).rejects.toBeInstanceOf(ProtocolHttpError);
+    await expect(
+      unexpected.update({
+        params: { gameId: "game" },
+        query: { fresh: false },
+        body: { amount: 1 },
+      }),
+    ).rejects.toMatchObject({
+      name: "ProtocolHttpError",
+      message: "Unexpected HTTP status 503 for POST /games/:gameId",
+      status: 503,
+    });
 
     const malformed = createRestClient(contract, {
       baseUrl: "https://service.test",
@@ -274,6 +396,17 @@ describe("typed REST client", () => {
         body: { amount: 1 },
       }),
     ).rejects.toBeInstanceOf(ProtocolResponseError);
+    await expect(
+      malformed.update({
+        params: { gameId: "game" },
+        query: { fresh: false },
+        body: { amount: 1 },
+      }),
+    ).rejects.toMatchObject({
+      name: "ProtocolResponseError",
+      message: "Invalid HTTP 200 response for POST /games/:gameId",
+      cause: expect.any(z.ZodError),
+    });
   });
 
   test("rejects response bodies that are not JSON", async () => {
@@ -290,6 +423,9 @@ describe("typed REST client", () => {
     await expect(failure).rejects.toThrow(
       "Invalid JSON response for POST /games/:gameId",
     );
+    await expect(failure).rejects.toMatchObject({
+      cause: expect.any(SyntaxError),
+    });
   });
 
   test("refuses to build URLs from missing path or non-primitive query values", async () => {
@@ -340,6 +476,8 @@ describe("typed REST client", () => {
   test("leaves the status error plain when the body has no error message", () => {
     for (const data of [
       null,
+      "plain text",
+      7,
       { message: "not the error field" },
       { error: 7 },
     ]) {
@@ -597,7 +735,7 @@ describe("web contracts", () => {
     ).toBe("1");
     expect(() =>
       CreateGameRequestSchema.parse({ ...request, amount: "0" }),
-    ).toThrow();
+    ).toThrow("Amount must be positive");
   });
 
   test("enforces game-specific player limits", () => {
@@ -628,8 +766,23 @@ describe("web contracts", () => {
       maxPlayers: 2,
     });
     expect(inverted.success).toBe(false);
-    expect(inverted.error?.issues.map((issue) => issue.path)).toEqual([
-      ["maxPlayers"],
+    expect(inverted.error?.issues).toMatchObject([
+      {
+        code: "custom",
+        path: ["maxPlayers"],
+        message: "Maximum players must not be lower than minimum players",
+      },
+    ]);
+    const lonely = CreateGameRequestSchema.safeParse({
+      ...giveaway,
+      type: "coinflip",
+    });
+    expect(lonely.error?.issues).toMatchObject([
+      {
+        code: "custom",
+        path: ["minPlayers"],
+        message: "Minimum players for coinflip is 2",
+      },
     ]);
   });
 

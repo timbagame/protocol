@@ -180,7 +180,7 @@ fn expect_discriminator(reader: &mut Reader<'_>, expected: &[u8; 8], what: &str)
 impl GameAccount {
     /// Mirrors protocol `decodeGame`.
     pub fn decode(data: &[u8]) -> Result<Self, DecodeError> {
-        if data.len() < 8 || data[..8] != discriminators::GAME_ACCOUNT {
+        if !data.starts_with(&discriminators::GAME_ACCOUNT) {
             return Err(DecodeError::new("Account is not a Timba game"));
         }
         let mut r = Reader::new(data);
@@ -715,6 +715,21 @@ mod tests {
         mismatch.tickets_count = 3;
         assert!(GameAccount::decode(&mismatch.encode()).is_err());
         assert!(GameAccount::decode(&bytes[..bytes.len() - 1]).is_err());
+        for short in [&bytes[..0], &bytes[..7]] {
+            assert_eq!(GameAccount::decode(short).unwrap_err().to_string(), "Account is not a Timba game");
+        }
+        // Accounts are allocated for the most players, so free space follows the participants.
+        let mut spare = bytes.clone();
+        spare.extend([0; 64]);
+        assert_eq!(GameAccount::decode(&spare).unwrap(), game);
+        // A count past the data fails before any participant is read.
+        let count_at = bytes.len() - 2 * 32 - 4;
+        let mut long_count = bytes.clone();
+        long_count[count_at..count_at + 4].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(
+            GameAccount::decode(&long_count).unwrap_err().to_string(),
+            "Codec [decode] participant vector exceeds account data"
+        );
     }
 
     #[test]

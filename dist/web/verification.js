@@ -21,6 +21,7 @@ export async function validateVerifiedGame(value, signature, programId) {
             p.ticketIndices[0] !== index) ||
         winner.randomValue.toString() !== data.randomValue ||
         winner.winnerIndex !== data.winnerTicketIndex ||
+        // Stryker disable next-line OptionalChaining: the length check above stops first, so the winner's ticket always exists here.
         data.participants[winner.winnerIndex]?.address !== data.winner ||
         data.calculationBreakdown.randomValue !== data.randomValue ||
         data.calculationBreakdown.winnerIndex !== data.winnerTicketIndex ||

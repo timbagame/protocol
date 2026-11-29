@@ -149,6 +149,61 @@ test("EVM recovery permissions match caller, game type and boundary", async () =
   ).toBe(false);
 });
 
+test("EVM join, refund and close follow status, expiry and seats", async () => {
+  const { evmGameActions } = await import("../src/evm/actions.js");
+  const game = {
+    creator: "Creator",
+    token: "token",
+    gameType: 0,
+    status: 1,
+    isPrivate: false,
+    minPlayers: 2,
+    maxPlayers: 3,
+    expiresAt: 100n,
+    ticketAmount: 1n,
+    totalAmount: 2n,
+    commitment: "0x",
+    lastEntryBlock: 1n,
+    participants: ["creator", "player"],
+  };
+  const closed = { ...game, status: 2 };
+  const full = { ...game, participants: ["creator", "player", "third"] };
+  const short = { ...game, participants: ["player"] };
+  // Join: open, before expiry, a free seat, and not joined yet.
+  expect(evmGameActions(game, "stranger", 99n, 10n).join).toBe(true);
+  expect(evmGameActions(game, "stranger", 100n, 10n).join).toBe(false);
+  expect(evmGameActions(closed, "stranger", 99n, 10n).join).toBe(false);
+  expect(evmGameActions(full, "stranger", 99n, 10n).join).toBe(false);
+  expect(evmGameActions(game, "PLAYER", 99n, 10n).join).toBe(false);
+  // Refund: at expiry with too few players, or after the buffer.
+  expect(evmGameActions(short, "player", 100n, 10n).refund).toBe(true);
+  expect(evmGameActions(short, "player", 99n, 10n).refund).toBe(false);
+  expect(
+    evmGameActions({ ...short, status: 2 }, "player", 100n, 10n).refund,
+  ).toBe(false);
+  // Close: only the creator of an open game.
+  expect(
+    evmGameActions({ ...game, participants: [] }, "creator", 1n, 10n),
+  ).toEqual({
+    creator: true,
+    participant: false,
+    join: true,
+    refund: false,
+    close: true,
+  });
+  expect(
+    evmGameActions({ ...closed, participants: [] }, "creator", 1n, 10n).close,
+  ).toBe(false);
+  expect(evmGameActions(game, "stranger", 1n, 10n).creator).toBe(false);
+  expect(evmGameActions(game, null, 1n, 10n)).toEqual({
+    creator: false,
+    participant: false,
+    join: true,
+    refund: false,
+    close: false,
+  });
+});
+
 test("second-based chat timeouts survive conversion to minutes", () => {
   const token = { decimals: 6, minimumAmount: "0.25" };
   for (const seconds of [300, 301, 307, 3599, 86400]) {
@@ -209,26 +264,32 @@ test("authorization compares address identity while rejecting changed terms", as
   expect(
     checkCreationAuthorization(deployment, expected, response).request.creator,
   ).toBe(getAddress(creator));
-  for (const change of [
-    { amount: "2" },
-    { token: "0x1111111111111111111111111111111111111111" },
-    { creator: "0x1111111111111111111111111111111111111111" },
-    { nonce: "1" },
-    { commitment: zeroHash },
-  ]) {
+  for (const [change, message] of [
+    [{ amount: "2" }, "Oracle changed game terms"],
+    [
+      { token: "0x1111111111111111111111111111111111111111" },
+      "Oracle changed game terms",
+    ],
+    [
+      { creator: "0x1111111111111111111111111111111111111111" },
+      "Oracle changed game terms",
+    ],
+    [{ nonce: "1" }, "Oracle changed game terms"],
+    [{ commitment: zeroHash }, "Invalid game authorization"],
+  ] as const) {
     expect(() =>
       checkCreationAuthorization(deployment, expected, {
         ...response,
         request: { ...response.request, ...change },
       }),
-    ).toThrow();
+    ).toThrow(message);
   }
   expect(() =>
     checkCreationAuthorization(deployment, expected, {
       ...response,
       gameId: zeroHash,
     }),
-  ).toThrow();
+  ).toThrow("Invalid game authorization");
 });
 
 test("confirmation success, depth one and exact minimum amounts are accepted", () => {

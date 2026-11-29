@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { AccountRole, address } from "@solana/kit";
-import { findGameTokenPda } from "../src/contracts/v0.2.0/generated/index.js";
-import { findGameVaultPda } from "../src/contracts/v0.3.0/generated/index.js";
+import {
+  GameType as GameTypeV020,
+  findGameTokenPda,
+  getInitializeGameInstructionDataDecoder,
+} from "../src/contracts/v0.2.0/generated/index.js";
+import {
+  findGamePda,
+  findGameVaultPda,
+  getCreateGameInstructionDataDecoder,
+} from "../src/contracts/v0.3.0/generated/index.js";
 const PROGRAM_ID = address("11111111111111111111111111111111");
 const getGameTokenPDA = async (tokenMint: ReturnType<typeof address>) =>
   (await findGameTokenPda({ tokenMint }, { programAddress: PROGRAM_ID }))[0];
@@ -29,6 +37,15 @@ const common = {
   randomHash: Buffer.alloc(32, 7),
   oracleOperator: address("4oRdwjBqMGjhh5octi4BLvtNGCgWdJDMv3bBr9Jpi5V8"),
 };
+
+function instructionData<T>(
+  instructions: readonly { readonly data?: T }[],
+  index: number,
+): T {
+  const data = instructions[index]?.data;
+  if (data === undefined) throw new Error(`Instruction ${index} has no data`);
+  return data;
+}
 
 describe("create game plans", () => {
   test("uses the v0.3 oracle operator and shared vault", async () => {
@@ -98,6 +115,41 @@ describe("create game plans", () => {
     expect(plan.instructions).toHaveLength(2);
     expect(initialize.accounts).toHaveLength(12);
     expect(initialize.accounts?.[5]?.address).toBe(gameToken);
+  });
+
+  test("derives the game from the given program and creates public games", async () => {
+    const [game] = await findGamePda(
+      { randomHash: common.randomHash },
+      { programAddress: PROGRAM_ID },
+    );
+    for (const type of ["coinflip", "giveaway"] as const) {
+      const v020 = await buildCreateGamePlan(
+        { ...common, type },
+        "0.2.0",
+        PROGRAM_ID,
+      );
+      expect(v020.game).toBe(game);
+      expect(
+        getInitializeGameInstructionDataDecoder().decode(
+          instructionData(v020.instructions, 1),
+        ),
+      ).toMatchObject({
+        gameType:
+          type === "coinflip" ? GameTypeV020.Coinflip : GameTypeV020.Giveaway,
+        isPrivate: false,
+      });
+      const v030 = await buildCreateGamePlan(
+        { ...common, type },
+        "0.3.0",
+        PROGRAM_ID,
+      );
+      expect(v030.game).toBe(game);
+      expect(
+        getCreateGameInstructionDataDecoder().decode(
+          instructionData(v030.instructions, 2),
+        ),
+      ).toMatchObject({ isPrivate: false });
+    }
   });
 });
 

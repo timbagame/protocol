@@ -16,7 +16,14 @@ test("published versions are skipped; only explicit E404 allows publication", ()
     ).toThrow();
   }
   expect(() => shouldPublish(1, "", "network unavailable", "0.12.1")).toThrow();
-  expect(() => shouldPublish(0, '"0.12.0"', "", "0.12.1")).toThrow();
+  expect(() => shouldPublish(0, '"0.12.0"', "", "0.12.1")).toThrow(
+    "Registry returned an unexpected package version",
+  );
+  for (const output of ["null", "{}", '{"error":null}']) {
+    expect(() => shouldPublish(1, output, "", "0.12.1")).toThrow(
+      "Unable to check published package version",
+    );
+  }
 });
 
 test("main queries the registry and records the publish decision", async () => {
@@ -89,6 +96,32 @@ test("main queries the registry and records the publish decision", async () => {
     expect(await readFile(output, "utf8")).toBe(
       "publish=true\npublish=false\n",
     );
+
+    await writeFile(
+      manifest,
+      JSON.stringify({ name: "@timbagame/protocol", version: "v1.2.3" }),
+    );
+    await expect(
+      main({ GITHUB_OUTPUT: output }, registry(1, "", ""), manifest),
+    ).rejects.toThrow("Only stable package versions may be published");
+    // Each part may have more than one digit.
+    await writeFile(
+      manifest,
+      JSON.stringify({ name: "@timbagame/protocol", version: "10.20.30" }),
+    );
+    await main(
+      { GITHUB_OUTPUT: output },
+      registry(1, "", '{"error":{"code":"E404"}}'),
+      manifest,
+    );
+    expect(commands.at(-1)?.[2]).toBe("@timbagame/protocol@10.20.30");
+    // Without a manifest argument, main reads the package's own manifest.
+    const own = await Bun.file(join(import.meta.dir, "../package.json")).json();
+    await main(
+      { GITHUB_OUTPUT: output },
+      registry(1, "", '{"error":{"code":"E404"}}'),
+    );
+    expect(commands.at(-1)?.[2]).toBe(`${own.name}@${own.version}`);
   } finally {
     log.mockRestore();
     await rm(root, { recursive: true, force: true });

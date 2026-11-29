@@ -1,44 +1,35 @@
 import * as z from "zod";
 
-const BASE58_PATTERN = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const BASE58_ALPHABET =
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const BASE64_PATTERN =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const U64_MAX = "18446744073709551615";
 
+/**
+ * Decodes base58 and checks the byte count. Each leading "1" is one zero byte.
+ * Decoding is quadratic, so callers must bound the length first.
+ */
 function hasBase58DecodedLength(
   value: string,
   expectedLength: number,
 ): boolean {
-  const maximumEncodedLength = Math.ceil((expectedLength * 8) / Math.log2(58));
-  if (value.length < expectedLength || value.length > maximumEncodedLength) {
-    return false;
-  }
-
   let decoded = 0n;
   for (const character of value) {
     const digit = BASE58_ALPHABET.indexOf(character);
     if (digit < 0) return false;
     decoded = decoded * 58n + BigInt(digit);
   }
-
-  let significantBytes = 0;
-  while (decoded > 0n) {
-    significantBytes += 1;
-    decoded >>= 8n;
-  }
-
-  let leadingZeroBytes = 0;
-  while (value[leadingZeroBytes] === "1") leadingZeroBytes += 1;
+  const leadingZeroBytes = value.length - value.replace(/^1+/, "").length;
+  const significantBytes =
+    decoded === 0n ? 0 : Math.ceil(decoded.toString(16).length / 2);
   return leadingZeroBytes + significantBytes === expectedLength;
 }
 
 export const SolanaAddressSchema = z
   .string()
-  .min(32)
-  .max(44)
-  .regex(BASE58_PATTERN)
+  // Stops here: 100 000 characters take seconds to decode.
+  .max(44, { abort: true })
   .refine((value) => hasBase58DecodedLength(value, 32), {
     message: "Solana address must decode to 32 bytes",
   })
@@ -46,9 +37,8 @@ export const SolanaAddressSchema = z
 
 export const SolanaSignatureSchema = z
   .string()
-  .min(64)
-  .max(88)
-  .regex(BASE58_PATTERN)
+  // Stops here: 100 000 characters take seconds to decode.
+  .max(88, { abort: true })
   .refine((value) => hasBase58DecodedLength(value, 64), {
     message: "Solana signature must decode to 64 bytes",
   })
@@ -278,7 +268,7 @@ function interpolatePath(path: string, params: unknown): string {
       return encodeURIComponent(String(value));
     },
   );
-  if (/:([A-Za-z][A-Za-z0-9_]*)/.test(rendered)) {
+  if (/:[A-Za-z]/.test(rendered)) {
     throw new TypeError(`Unresolved path parameters in ${rendered}`);
   }
   return rendered;
@@ -337,8 +327,9 @@ async function callEndpoint<TEndpoint extends AnyRestEndpoint>(
     ...runtimeInput.request,
     method: endpoint.method,
     headers,
+    // JSON.stringify(undefined) is undefined, so an endpoint without a body sends none.
+    body: JSON.stringify(body),
   };
-  if (endpoint.body) requestInit.body = JSON.stringify(body);
   const response = await fetcher(url, requestInit);
   const schema = endpoint.responses[response.status];
   if (!schema) {

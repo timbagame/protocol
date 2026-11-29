@@ -19,12 +19,15 @@ export function parseTokenAmount(value, decimals) {
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
         throw new TokenAmountError("format", "Invalid amount format");
     }
+    // Stryker disable next-line StringLiteral: split always returns a first part.
     const [whole = "", fraction = ""] = normalized.split(".");
     if (fraction.length > decimals) {
         throw new TokenAmountError("precision", `This token supports ${decimals} decimal places`);
     }
-    return (BigInt(whole || "0") * 10n ** BigInt(decimals) +
-        BigInt(fraction.padEnd(decimals, "0") || "0"));
+    return (
+    // BigInt("") is 0n, for ".5" and for zero decimals.
+    BigInt(whole) * 10n ** BigInt(decimals) +
+        BigInt(fraction.padEnd(decimals, "0")));
 }
 /** Formats unsigned base units without rounding, including zero-decimal tokens. */
 export function formatTokenAmount(value, decimals) {
@@ -41,7 +44,10 @@ export function formatTokenAmount(value, decimals) {
 /** Linear-time trailing zero trim; avoids a backtracking regular expression. */
 function trimTrailingZeros(digits) {
     let end = digits.length;
-    while (end > 0 && digits[end - 1] === "0")
+    while (
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: digits[-1] is undefined, so the loop stops at 0 without this check too. Without it, a changed comparison below would loop forever.
+    end > 0 &&
+        digits[end - 1] === "0")
         end -= 1;
     return digits.slice(0, end);
 }

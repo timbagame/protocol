@@ -10,6 +10,7 @@ import {
   createSyncNativeInstruction,
   getAssociatedTokenAddress,
 } from "../src/solana/plans/token-program.js";
+import { buildWrapSolInstructions } from "../src/solana/plans/wsol.js";
 
 const TOKEN_2022_PROGRAM_ID = address(
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
@@ -29,6 +30,9 @@ describe("legacy token compatibility", () => {
     expect(
       getAssociatedTokenAddress(NATIVE_MINT, pdaOwner),
     ).rejects.toBeInstanceOf(TokenOwnerOffCurveError);
+    expect(
+      getAssociatedTokenAddress(NATIVE_MINT, pdaOwner),
+    ).rejects.toMatchObject({ name: "TokenOwnerOffCurveError" });
     expect(
       String(await getAssociatedTokenAddress(NATIVE_MINT, pdaOwner, true)),
     ).toBe("5myBF2P55TgTd7QW7hYYGZfcqwXDY4rgtLhRF4fJMytm");
@@ -81,5 +85,47 @@ describe("legacy token compatibility", () => {
         role: AccountRole.READONLY,
       },
     ]);
+  });
+
+  test("uses the program ids it is given", async () => {
+    // Any other program: here the token-2022 one stands in for an associated token program.
+    const otherProgram = TOKEN_2022_PROGRAM_ID;
+    const defaultAddress = await getAssociatedTokenAddress(NATIVE_MINT, OWNER);
+    expect(
+      await getAssociatedTokenAddress(
+        NATIVE_MINT,
+        OWNER,
+        false,
+        TOKEN_PROGRAM_ID,
+        otherProgram,
+      ),
+    ).not.toBe(defaultAddress);
+    expect(
+      createAssociatedTokenAccountIdempotentInstruction(
+        OWNER,
+        defaultAddress,
+        OWNER,
+        NATIVE_MINT,
+        TOKEN_PROGRAM_ID,
+        otherProgram,
+      ).programAddress,
+    ).toBe(otherProgram);
+    expect(
+      createSyncNativeInstruction(defaultAddress, TOKEN_2022_PROGRAM_ID)
+        .programAddress,
+    ).toBe(TOKEN_2022_PROGRAM_ID);
+  });
+
+  test("wraps only a positive SOL amount", async () => {
+    for (const amount of [0n, -1n]) {
+      await expect(buildWrapSolInstructions(OWNER, amount)).rejects.toThrow(
+        "SOL amount must be positive",
+      );
+    }
+    const wrap = await buildWrapSolInstructions(OWNER, 1n);
+    expect(wrap.tokenAccount).toBe(
+      await getAssociatedTokenAddress(NATIVE_MINT, OWNER),
+    );
+    expect(wrap.instructions).toHaveLength(3);
   });
 });

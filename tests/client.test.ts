@@ -113,8 +113,12 @@ for (const version of ["0.2.0", "0.3.0"] as const) {
 }
 
 test("runtime version selection rejects unsupported versions", () => {
-  expect(() => getContractClient("0.4.0" as ContractVersion)).toThrow();
-  expect(() => getContractIdl("0.4.0" as ContractVersion)).toThrow();
+  expect(() => getContractClient("0.4.0" as ContractVersion)).toThrow(
+    "Unsupported contract version: 0.4.0",
+  );
+  expect(() => getContractIdl("0.4.0" as ContractVersion)).toThrow(
+    "Unsupported contract version: 0.4.0",
+  );
 });
 
 test("normalizes known game enums and rejects unknown variants", () => {
@@ -125,7 +129,7 @@ test("normalizes known game enums and rejects unknown variants", () => {
   }
   expect(() =>
     getGameTypeName(2 as Parameters<typeof getGameTypeName>[0]),
-  ).toThrow();
+  ).toThrow("Unsupported game type: 2");
   for (const version of [
     "",
     " 0.3.0 ",

@@ -2,3 +2,11 @@
 # Tests, examples and build scripts aren't product code; the crate's own tests
 # run for every change in its src.
 examine_globs = ["crates/*/src/**/*.rs"]
+
+# Mutants no test can tell apart from the real code.
+exclude_re = [
+    # crates/timba-protocol/src/events.rs: the first invocation puts the same extra empty frames
+    # under every later frame, so cutting the stack at `depth + 1` or `depth` instead of
+    # `depth - 1` keeps the same top frame. Only the top frame decides what is trusted.
+    "replace - with [+/] in get_trusted_program_data$",
+]

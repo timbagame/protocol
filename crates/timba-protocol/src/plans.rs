@@ -490,6 +490,19 @@ mod tests {
     }
 
     #[test]
+    fn refunds_never_wrap_sol() {
+        let adapter = ContractAdapter::new(ContractVersion::V0_3_0, PROGRAM_ID);
+        let player = Address::parse("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM").unwrap();
+        for (token_mint, token_amount) in [(NATIVE_MINT, None), (Address([2; 32]), Some(5))] {
+            let input =
+                GameInstructionInput { game: Address([9; 32]), player, token_mint, token_amount, authority: None };
+            let plan = adapter.build_refund_plan(&input).unwrap();
+            // The token account setup, then the refund.
+            assert_eq!(plan.instructions.len(), 2, "{token_mint:?}");
+        }
+    }
+
+    #[test]
     fn create_game_requires_a_32_byte_oracle_commitment() {
         let creator = Address::parse("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM").unwrap();
         for random_hash in [vec![], vec![7; 31], vec![7; 33]] {

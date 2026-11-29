@@ -6,7 +6,8 @@ export const addressSchema = z
     .transform((value) => getAddress(value));
 export const uintSchema = z
     .string()
-    .regex(/^(0|[1-9][0-9]*)$/)
+    // Stops here: zod runs the next checks after a failed one, and BigInt throws on text that is not a number.
+    .regex(/^(0|[1-9][0-9]*)$/, { abort: true })
     .max(78)
     .refine((value) => BigInt(value) < 2n ** 256n);
 export const evmTokenSchema = z.strictObject({
@@ -25,6 +26,7 @@ export const evmMetadataSchema = z.object({
         .array(evmTokenSchema)
         .min(1)
         .refine((tokens) => new Set(tokens.map((t) => t.address)).size === tokens.length &&
+        // Stryker disable next-line MethodExpression: upper case finds the same duplicates.
         new Set(tokens.map((t) => t.symbol.toLowerCase())).size ===
             tokens.length, "Duplicate token policy"),
 });

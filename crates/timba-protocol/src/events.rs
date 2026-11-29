@@ -627,6 +627,13 @@ mod tests {
     }
 
     #[test]
+    fn a_known_discriminator_without_fields_is_malformed() {
+        assert!(decode_program_event(&discriminators::GAME_COMPLETED).is_err());
+        assert_eq!(decode_program_event(&[0; 8]).unwrap(), None);
+        assert_eq!(decode_program_event(&discriminators::GAME_COMPLETED[..7]).unwrap(), None);
+    }
+
+    #[test]
     fn trusted_program_data_keeps_the_frame_after_a_stray_completion() {
         let program = "32Jr4JnXWvqq9GqPQynkooHsszaucUUvZfNLh2hdX2L5";
         let other = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";

@@ -14,8 +14,8 @@ export function shouldPublish(
   }
   for (const output of [stdout, stderr]) {
     try {
-      const result = JSON.parse(output);
-      if (result?.error?.code === "E404") return true;
+      // Output without an error object throws here, like plain text.
+      if (JSON.parse(output).error.code === "E404") return true;
     } catch {
       // npm may also write plain-text diagnostics; these never authorize publish.
     }
@@ -32,6 +32,7 @@ type RegistryView = (command: string[]) => {
 /** Records `publish=<bool>` in the GitHub step output for the release job. */
 export async function main(
   env: Record<string, string | undefined> = process.env,
+  // Stryker disable next-line ArrowFunction: only the release job runs npm; tests pass their own registry.
   spawn: RegistryView = (command) => Bun.spawnSync(command),
   manifest: URL = new URL("../package.json", import.meta.url),
 ): Promise<void> {
@@ -61,4 +62,5 @@ export async function main(
   );
 }
 
+// Stryker disable next-line ConditionalExpression: tests import this file, so it never runs as the main script there.
 if (import.meta.main) await main();

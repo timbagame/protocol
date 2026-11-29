@@ -60,7 +60,8 @@ impl Address {
 
     /// Mirrors `@solana/kit` `isAddress`: 32-44 base58 characters decoding to 32 bytes.
     pub fn parse(value: &str) -> Result<Self, AddressError> {
-        if value.len() < 32 || value.len() > 44 {
+        // The length check also keeps long text away from the quadratic base58 decode.
+        if !(32..=44).contains(&value.len()) {
             return Err(AddressError::Invalid(value.to_string()));
         }
         let decoded = bs58::decode(value).into_vec().map_err(|_| AddressError::Invalid(value.to_string()))?;
@@ -268,6 +269,10 @@ mod tests {
         // find_program_address reserves one seed slot for the bump.
         let seeds: Vec<&[u8]> = vec![b"s"; MAX_SEEDS];
         assert_eq!(Address::find_program_address(&seeds, &program), Err(AddressError::InvalidSeeds));
+        // The limits themselves are allowed: only an on-curve result can fail.
+        assert_ne!(Address::create_program_address(&seeds, &program), Err(AddressError::InvalidSeeds));
+        let longest = [0u8; MAX_SEED_LENGTH];
+        assert_ne!(Address::create_program_address(&[&longest], &program), Err(AddressError::InvalidSeeds));
         assert_eq!(Address::find_program_address(&[&long], &program), Err(AddressError::InvalidSeeds));
 
         let (pda, bump) = Address::find_program_address(&[b"game"], &program).unwrap();

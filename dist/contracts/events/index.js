@@ -120,14 +120,17 @@ export function decodeProgramEvent(data) {
 }
 /** Only accept events emitted while the requested program owns the active invocation frame. */
 export function getTrustedProgramData(logs, programId) {
+    // Stryker disable next-line ArrayDeclaration: a first entry that is not a program id never matches one, so it acts like an empty frame.
     const stack = [];
     const result = [];
     for (const log of logs) {
         const invocation = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) invoke \[(\d+)]$/.exec(log);
         if (invocation) {
             const depth = Number(invocation[2]);
-            if (!Number.isSafeInteger(depth) || depth < 1 || depth > 64)
+            // `\d+` gives a whole number, and Infinity fails `depth > 64` too.
+            if (depth < 1 || depth > 64)
                 continue;
+            // Stryker disable next-line ArithmeticOperator: only frames above the cut matter, and the first invocation sets the same extra frames under every later one, so `depth + 1` keeps the same top frames.
             stack.length = depth - 1;
             stack.push(invocation[1]);
             continue;

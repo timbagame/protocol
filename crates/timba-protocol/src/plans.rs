@@ -493,7 +493,7 @@ mod tests {
     fn refunds_never_wrap_sol() {
         let adapter = ContractAdapter::new(ContractVersion::V0_3_0, PROGRAM_ID);
         let player = Address::parse("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM").unwrap();
-        for (token_mint, token_amount) in [(NATIVE_MINT, None), (Address([2; 32]), Some(5))] {
+        for (token_mint, token_amount) in [(NATIVE_MINT, None), (NATIVE_MINT, Some(5)), (Address([2; 32]), Some(5))] {
             let input =
                 GameInstructionInput { game: Address([9; 32]), player, token_mint, token_amount, authority: None };
             let plan = adapter.build_refund_plan(&input).unwrap();

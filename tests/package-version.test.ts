@@ -127,3 +127,15 @@ test("main queries the registry and records the publish decision", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("runs main when started as a script", () => {
+  // Without npm on PATH the registry query fails, so nothing reaches the network.
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      join(import.meta.dir, "../scripts/check-package-version.ts"),
+    ],
+    { env: { ...process.env, PATH: "" } },
+  );
+  expect(run.exitCode).toBe(1);
+});

@@ -162,15 +162,11 @@ describe("common wire values", () => {
   });
 
   test("rejects very long base58 text without decoding it", () => {
-    const started = performance.now();
-    expect(SolanaAddressSchema.safeParse("z".repeat(100_000)).success).toBe(
-      false,
-    );
-    expect(SolanaSignatureSchema.safeParse("z".repeat(100_000)).success).toBe(
-      false,
-    );
-    // Decoding both takes seconds; the length check takes under a millisecond.
-    expect(performance.now() - started).toBeLessThan(250);
+    // Only the length issue: the decode check after it never runs.
+    for (const schema of [SolanaAddressSchema, SolanaSignatureSchema]) {
+      const issues = schema.safeParse("z".repeat(100_000)).error?.issues;
+      expect(issues?.map((issue) => issue.code)).toEqual(["too_big"]);
+    }
   });
 
   test("accepts exactly 64 hex digits", () => {

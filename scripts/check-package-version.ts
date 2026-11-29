@@ -62,5 +62,4 @@ export async function main(
   );
 }
 
-// Stryker disable next-line ConditionalExpression: tests import this file, so it never runs as the main script there.
 if (import.meta.main) await main();

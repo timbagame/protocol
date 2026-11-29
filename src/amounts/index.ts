@@ -25,8 +25,11 @@ export function parseTokenAmount(value: string, decimals: number): bigint {
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
     throw new TokenAmountError("format", "Invalid amount format");
   }
-  // Stryker disable next-line StringLiteral: split always returns a first part.
-  const [whole = "", fraction = ""] = normalized.split(".");
+  const [
+    // Stryker disable next-line StringLiteral: split always returns a first part.
+    whole = "",
+    fraction = "",
+  ] = normalized.split(".");
   if (fraction.length > decimals) {
     throw new TokenAmountError(
       "precision",
@@ -54,12 +57,6 @@ export function formatTokenAmount(value: bigint, decimals: number): string {
 
 /** Linear-time trailing zero trim; avoids a backtracking regular expression. */
 function trimTrailingZeros(digits: string): string {
-  let end = digits.length;
-  while (
-    // Stryker disable next-line ConditionalExpression,EqualityOperator: digits[-1] is undefined, so the loop stops at 0 without this check too. Without it, a changed comparison below would loop forever.
-    end > 0 &&
-    digits[end - 1] === "0"
-  )
-    end -= 1;
-  return digits.slice(0, end);
+  // Zeros become spaces, so trimEnd removes only the trailing ones.
+  return digits.replaceAll("0", " ").trimEnd().replaceAll(" ", "0");
 }

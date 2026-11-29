@@ -19,8 +19,9 @@ export function parseTokenAmount(value, decimals) {
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
         throw new TokenAmountError("format", "Invalid amount format");
     }
+    const [
     // Stryker disable next-line StringLiteral: split always returns a first part.
-    const [whole = "", fraction = ""] = normalized.split(".");
+    whole = "", fraction = "",] = normalized.split(".");
     if (fraction.length > decimals) {
         throw new TokenAmountError("precision", `This token supports ${decimals} decimal places`);
     }
@@ -43,12 +44,7 @@ export function formatTokenAmount(value, decimals) {
 }
 /** Linear-time trailing zero trim; avoids a backtracking regular expression. */
 function trimTrailingZeros(digits) {
-    let end = digits.length;
-    while (
-    // Stryker disable next-line ConditionalExpression,EqualityOperator: digits[-1] is undefined, so the loop stops at 0 without this check too. Without it, a changed comparison below would loop forever.
-    end > 0 &&
-        digits[end - 1] === "0")
-        end -= 1;
-    return digits.slice(0, end);
+    // Zeros become spaces, so trimEnd removes only the trailing ones.
+    return digits.replaceAll("0", " ").trimEnd().replaceAll(" ", "0");
 }
 //# sourceMappingURL=index.js.map

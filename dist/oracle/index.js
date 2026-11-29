@@ -162,8 +162,9 @@ export function evaluateTokenPolicy(policies, mint, amount) {
         return { accepted: false, code: "unsupported_mint" };
     if (!policy.enabled)
         return { accepted: false, code: "token_disabled", policy };
-    // Stryker disable next-line ConditionalExpression: `undefined < 1n` is false, so without the check the result is the same; the check is for the type checker.
-    if (amount !== undefined && amount < BigInt(policy.acceptedMinimumAmountRaw))
+    const minimum = BigInt(policy.acceptedMinimumAmountRaw);
+    // No amount is never below the minimum.
+    if ((amount ?? minimum) < minimum)
         return { accepted: false, code: "amount_below_minimum", policy };
     return { accepted: true, policy };
 }

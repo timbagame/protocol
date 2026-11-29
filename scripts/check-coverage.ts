@@ -56,7 +56,7 @@ function reportSourcePath(
     ? resolve(source)
     : resolve(root, reportBase, source);
   // A path outside the root starts with "..", and git never lists one, so it matches no source.
-  // Stryker disable next-line StringLiteral: only Windows separators are backslashes.
+  // A report written on Windows uses backslashes.
   return relative(resolve(root), absolute).replaceAll("\\", "/");
 }
 
@@ -161,5 +161,6 @@ export async function main(args: string[]): Promise<number> {
   }
 }
 
-// Stryker disable next-line ConditionalExpression,MethodExpression: tests import this file, so it never runs as the main script there.
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+// Read at load, so a test that imports this file covers it.
+const args = process.argv.slice(2);
+if (import.meta.main) process.exitCode = await main(args);

@@ -53,6 +53,9 @@ test("enforces the threshold and validates merged LCOV reports", async () => {
     });
     expect((await checkCoverage(config, [full], root)).passed).toBe(true);
     expect((await checkCoverage(config, [low, rest], root)).passed).toBe(true);
+    const windows = join(root, "windows.info");
+    await writeFile(windows, report(lines(100), "src\\a.ts"));
+    expect((await checkCoverage(config, [windows], root)).passed).toBe(true);
 
     const bad = join(root, "bad.info");
     await writeFile(bad, "SF:src/a.ts\nDA:1,-1\nend_of_record\n");
@@ -311,4 +314,13 @@ test("lists every missing file", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("runs main with its own arguments when started as a script", () => {
+  const run = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, "check-coverage.ts"),
+  ]);
+  expect(run.exitCode).toBe(2);
+  expect(run.stderr.toString()).toContain("Usage:");
 });

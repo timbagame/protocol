@@ -147,7 +147,7 @@
   },
   "dependencies": {
     "@solana/kit": "8.6.0",
-    "viem": "2.58.8",
+    "viem": "2.58.10",
     "zod": "4.6.7",
     "@solana-program/token": "0.18.0",
     "@solana-program/system": "0.16.0"
@@ -164,7 +164,7 @@
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "overrides": {
-    "minimatch@^10": "11.0.3",
+    "minimatch@^10": "11.0.10",
     "qs": "6.17.1"
   },
   "engines": {

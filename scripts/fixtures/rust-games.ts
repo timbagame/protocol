@@ -171,7 +171,7 @@ export async function evmFixtures() {
     ),
     // The first topic is the hash of a function, which is not an event of the contract.
     {
-      eventName: "joinGame",
+      eventName: "joinGame (a function, not an event)",
       address: DEPLOYMENT.address,
       topics: [toFunctionHash("joinGame(bytes32,uint256,bytes)")],
       data: "0x" as Hex,

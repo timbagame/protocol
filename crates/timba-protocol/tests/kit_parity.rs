@@ -136,7 +136,7 @@ fn compact_lengths_match_kit() {
     assert!(decoded.iter().any(|case| case[0] == "808004" && case[1].is_null()));
     for case in decoded {
         let length = hex(case[0].as_str().unwrap());
-        // More data than any length here, so only the length itself can be wrong.
+        // More data than the largest length kit reads, so a rejection is about the length itself.
         let message = LegacyMessage::deserialize(&message_with_data(&length, &vec![5; 70_000]));
         match case[1].as_u64() {
             Some(value) => assert_eq!(message.unwrap().instructions[0].data.len(), value as usize, "{case}"),

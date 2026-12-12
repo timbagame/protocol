@@ -344,7 +344,7 @@
       }
     },
     {
-      "eventName": "joinGame",
+      "eventName": "joinGame (a function, not an event)",
       "address": "0x1111111111111111111111111111111111111111",
       "topics": [
         "0xd0d59e7cfea1732a02b15983d225a3b24019361e6886d8bc924d32a4bdee1f62"

@@ -90,17 +90,22 @@ mod tests {
         let address = bs58::encode([7u8; 32]).into_string();
         let signature = bs58::encode([7u8; 64]).into_string();
         assert!(is_solana_address(&address) && is_solana_signature(&signature));
-        // The four characters base58 leaves out, a symbol, a space and text that is not ASCII.
-        // Each one is tried first, in the middle and last, at a length that is allowed.
-        let checks: [(&str, fn(&str) -> bool); 2] = [(&address, is_solana_address), (&signature, is_solana_signature)];
-        for bad in ['0', 'O', 'I', 'l', '+', '/', '=', ' ', '\n', '\0', 'é', '１'] {
-            for (text, valid) in checks {
-                for index in [0, text.len() / 2, text.len() - 1] {
-                    let changed = with_character(text, index, bad);
-                    assert!(!valid(&changed), "{changed:?}");
-                }
+        // The four characters base58 leaves out, symbols, spaces and a character that is not
+        // ASCII. Each one is tried first, in the middle and last. The text stays at an allowed
+        // length (43 and 87 characters, one byte more with "é"), so only the decode can reject it.
+        assert_eq!((address.len(), signature.len()), (43, 87));
+        for bad in ['0', 'O', 'I', 'l', '+', '/', '=', ' ', '\n', '\0', 'é'] {
+            for index in [0, 21, 42] {
+                let changed = with_character(&address, index, bad);
+                assert!(!is_solana_address(&changed), "{changed:?}");
+            }
+            for index in [0, 43, 86] {
+                let changed = with_character(&signature, index, bad);
+                assert!(!is_solana_signature(&changed), "{changed:?}");
             }
         }
+        // A character of three bytes makes the text too long, so the length rejects it.
+        assert!(!is_solana_address(&with_character(&address, 0, '１')));
         // The same text with an allowed character in that place is valid again.
         assert!(is_solana_address(&with_character(&address, 5, 'z')));
         assert!(is_solana_signature(&with_character(&signature, 5, 'z')));

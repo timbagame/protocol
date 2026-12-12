@@ -612,6 +612,7 @@ const EDGES: unknown[] = [
   ]),
   `${"1".repeat(31)}é`,
   `${"1".repeat(63)}é`,
+  // Lower case turns "L" into "l", which base58 leaves out.
   A.toLowerCase(),
   "1".repeat(31),
   "1".repeat(33),

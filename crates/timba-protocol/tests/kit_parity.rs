@@ -101,3 +101,46 @@ fn completion_instruction_matches_typescript() {
         assert_eq!(tx(&operator, &[instruction]), case["tx"], "{case}");
     }
 }
+
+/// A legacy message with one instruction. `length` is the compact length of its data.
+fn message_with_data(length: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![1u8, 0, 0, 1];
+    bytes.extend_from_slice(&[7; 32]);
+    bytes.extend_from_slice(&[9; 32]);
+    bytes.extend_from_slice(&[1, 0, 0]);
+    bytes.extend_from_slice(length);
+    bytes.extend_from_slice(data);
+    bytes
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn compact_lengths_match_kit() {
+    use timba_protocol::transaction::encode_short_u16;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/shortvec.json")).unwrap();
+    let encoded = fixture["encoded"].as_array().unwrap();
+    assert_eq!(encoded.len(), 8);
+    for case in encoded {
+        let value = case[0].as_u64().unwrap() as usize;
+        let mut bytes = Vec::new();
+        encode_short_u16(&mut bytes, value);
+        assert_eq!(bytes, hex(case[1].as_str().unwrap()), "{value}");
+    }
+    let decoded = fixture["decoded"].as_array().unwrap();
+    assert_eq!(decoded.len(), 15);
+    // The largest length kit reads is the largest one it writes.
+    assert!(decoded.iter().any(|case| case[0] == "ffff03" && case[1] == 65_535));
+    assert!(decoded.iter().any(|case| case[0] == "808004" && case[1].is_null()));
+    for case in decoded {
+        let length = hex(case[0].as_str().unwrap());
+        // More data than any length here, so only the length itself can be wrong.
+        let message = LegacyMessage::deserialize(&message_with_data(&length, &vec![5; 70_000]));
+        match case[1].as_u64() {
+            Some(value) => assert_eq!(message.unwrap().instructions[0].data.len(), value as usize, "{case}"),
+            None => assert_eq!(message.unwrap_err().to_string(), "Invalid shortvec length", "{case}"),
+        }
+    }
+}

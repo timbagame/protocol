@@ -164,6 +164,17 @@ fn decoded_events_match_typescript() {
 }
 
 #[test]
+fn rejected_events_match_typescript() {
+    let fixtures = fixtures();
+    let rejected = fixtures["rejectedLogs"].as_array().unwrap();
+    assert_eq!(rejected.len(), 3);
+    for entry in rejected {
+        let error = decode_evm_game_event(&deployment(), &log(entry)).unwrap_err();
+        assert_eq!(error.to_string(), text(&entry["error"]), "{}", entry["eventName"]);
+    }
+}
+
+#[test]
 fn event_decoding_guards_chain_address_and_removal() {
     let fixtures = fixtures();
     let log = log(&fixtures["logs"][2]);

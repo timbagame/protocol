@@ -338,35 +338,29 @@ pub fn is_js_whitespace(c: char) -> bool {
     )
 }
 
+/// The count of leading ASCII digits, and the text after them.
+fn leading_digits(text: &str) -> (usize, &str) {
+    let count = text.bytes().take_while(u8::is_ascii_digit).count();
+    (count, &text[count..])
+}
+
+fn without_sign(text: &str) -> &str {
+    text.strip_prefix(['+', '-']).unwrap_or(text)
+}
+
+/// ECMAScript `StrDecimalLiteral` without `Infinity`: an optional sign, digits with an
+/// optional point (at least one digit in all), then an optional exponent (an optional sign
+/// and at least one digit).
 fn is_decimal_literal(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut index = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let mut digit_count = 0;
-    let skip_digits = |index: &mut usize| {
-        let start = *index;
-        while bytes.get(*index).is_some_and(u8::is_ascii_digit) {
-            *index += 1;
-        }
-        *index - start
-    };
-    digit_count += skip_digits(&mut index);
-    if bytes.get(index) == Some(&b'.') {
-        index += 1;
-        digit_count += skip_digits(&mut index);
-    }
-    if digit_count == 0 {
+    let (whole, rest) = leading_digits(without_sign(text));
+    let (fraction, rest) = rest.strip_prefix('.').map_or((0, rest), leading_digits);
+    if whole + fraction == 0 {
         return false;
     }
-    if matches!(bytes.get(index), Some(b'e' | b'E')) {
-        index += 1;
-        if matches!(bytes.get(index), Some(b'+' | b'-')) {
-            index += 1;
-        }
-        if skip_digits(&mut index) == 0 {
-            return false;
-        }
+    match rest.strip_prefix(['e', 'E']) {
+        Some(exponent) => matches!(leading_digits(without_sign(exponent)), (1.., "")),
+        None => rest.is_empty(),
     }
-    index == bytes.len()
 }
 
 /// JavaScript `Number(string)`.
@@ -438,13 +432,14 @@ pub fn js_number_to_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".into();
     }
-    if value.is_infinite() {
-        return if value > 0.0 { "Infinity" } else { "-Infinity" }.into();
-    }
     if value == 0.0 {
         return "0".into();
     }
-    let sign = if value < 0.0 { "-" } else { "" };
+    // NaN and zero are gone, so the sign bit alone says "negative".
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    if value.is_infinite() {
+        return format!("{sign}Infinity");
+    }
     // `{:e}` yields the shortest round-trip digits, like ECMAScript's Number::toString.
     let scientific = format!("{:e}", value.abs());
     let (mantissa, exponent) = scientific.split_once('e').expect("exponent");
@@ -594,10 +589,45 @@ mod tests {
         for text in ["abc", "inf", "1e", "1e+", ".", "-", "e5", "0x", "-0x10", "0xzz", "0b102", "1\u{200b}", "1.2.3"] {
             assert!(js_to_number(text).is_nan(), "{text:?}");
         }
+        // What Rust's own float parser takes but JavaScript's `Number` does not.
+        for text in ["nan", "NaN", "infinity", "INFINITY", "-inf", "+inf", "+NaN", "-nan", "1_0"] {
+            assert!(js_to_number(text).is_nan(), "{text:?}");
+        }
+        for (text, expected) in [
+            ("-.5", -0.5),
+            ("+5.", 5.0),
+            ("1.e1", 10.0),
+            (".5e1", 5.0),
+            ("1e+2", 100.0),
+            ("00012", 12.0),
+            ("-0", -0.0),
+            ("1e400", f64::INFINITY),
+            ("-1e400", f64::NEG_INFINITY),
+            ("1e-400", 0.0),
+        ] {
+            assert_eq!(js_to_number(text).to_bits(), f64::to_bits(expected), "{text:?}");
+        }
         assert_eq!(js_coerce_number(&json!([" 4 "])), 4.0);
         assert_eq!(js_coerce_number(&json!([])), 0.0);
         assert!(js_coerce_number(&json!([1, 2])).is_nan());
         assert!(js_coerce_number(&json!({})).is_nan());
+    }
+
+    #[test]
+    fn decimal_literals_follow_the_ecmascript_grammar() {
+        for text in [
+            "0", "7", "007", "+7", "-7", "1.", "1.5", ".5", "+.5", "-.5", "+5.", "1e2", "1E2", "1e+2", "1e-2", "1.e2",
+            ".5e2", "+1.5e-10", "1e007",
+        ] {
+            assert!(is_decimal_literal(text), "{text:?}");
+        }
+        for text in [
+            "", "+", "-", ".", "+.", "-.", "e", "e5", ".e5", "+e5", "+.e5", "1e", "1E", "1e+", "1e-", "1.e", "1.5e+",
+            "++1", "+-1", "1+", "1-", "1..", "1.2.3", "1e2.5", "1e2e3", "1e+-2", "1e2x", "1x", "x1", " 1", "1 ", "1,5",
+            "0x10", "inf", "nan", "Infinity", "\u{661}",
+        ] {
+            assert!(!is_decimal_literal(text), "{text:?}");
+        }
     }
 
     #[test]

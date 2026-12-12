@@ -1,23 +1,20 @@
 //! Port of the `@timbagame/protocol/common` string validators.
 
-const BASE58_ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const U64_MAX: &str = "18446744073709551615";
 
-fn is_base58(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|b| BASE58_ALPHABET.contains(&b))
-}
-
-/// Callers bound the encoded length and check the alphabet first.
+/// Decodes base58 and checks the byte count, like `hasBase58DecodedLength`. The decode
+/// rejects every character outside the alphabet. Decoding is quadratic, so callers must
+/// bound the length first.
 fn has_base58_decoded_length(value: &str, expected: usize) -> bool {
     bs58::decode(value).into_vec().is_ok_and(|bytes| bytes.len() == expected)
 }
 
 pub fn is_solana_address(value: &str) -> bool {
-    (32..=44).contains(&value.len()) && is_base58(value) && has_base58_decoded_length(value, 32)
+    (32..=44).contains(&value.len()) && has_base58_decoded_length(value, 32)
 }
 
 pub fn is_solana_signature(value: &str) -> bool {
-    (64..=88).contains(&value.len()) && is_base58(value) && has_base58_decoded_length(value, 64)
+    (64..=88).contains(&value.len()) && has_base58_decoded_length(value, 64)
 }
 
 /// Strict padded base64 (`BASE64_PATTERN`) without length limits.
@@ -81,6 +78,61 @@ mod tests {
         let sig = bs58::encode([9u8; 64]).into_string();
         assert!(is_solana_signature(&sig));
         assert!(!is_solana_signature(&bs58::encode([9u8; 63]).into_string()));
+    }
+
+    /// Replaces the character at `index`. The length in characters stays the same.
+    fn with_character(text: &str, index: usize, character: char) -> String {
+        text.chars().enumerate().map(|(i, c)| if i == index { character } else { c }).collect()
+    }
+
+    #[test]
+    fn rejects_characters_outside_the_base58_alphabet() {
+        let address = bs58::encode([7u8; 32]).into_string();
+        let signature = bs58::encode([7u8; 64]).into_string();
+        assert!(is_solana_address(&address) && is_solana_signature(&signature));
+        // The four characters base58 leaves out, a symbol, a space and text that is not ASCII.
+        // Each one is tried first, in the middle and last, at a length that is allowed.
+        let checks: [(&str, fn(&str) -> bool); 2] = [(&address, is_solana_address), (&signature, is_solana_signature)];
+        for bad in ['0', 'O', 'I', 'l', '+', '/', '=', ' ', '\n', '\0', 'é', '１'] {
+            for (text, valid) in checks {
+                for index in [0, text.len() / 2, text.len() - 1] {
+                    let changed = with_character(text, index, bad);
+                    assert!(!valid(&changed), "{changed:?}");
+                }
+            }
+        }
+        // The same text with an allowed character in that place is valid again.
+        assert!(is_solana_address(&with_character(&address, 5, 'z')));
+        assert!(is_solana_signature(&with_character(&signature, 5, 'z')));
+        // Bad characters only, at every allowed length.
+        for length in 32..=44 {
+            assert!(!is_solana_address(&"0".repeat(length)), "{length}");
+        }
+        for length in 64..=88 {
+            assert!(!is_solana_signature(&"0".repeat(length)), "{length}");
+        }
+        assert!(!is_solana_address("") && !is_solana_signature(""));
+        // Short enough that the length in bytes stays allowed, so only the decode can reject it.
+        assert!(!is_solana_address(&format!("{}é", "1".repeat(31))));
+        assert!(!is_solana_signature(&format!("{}é", "1".repeat(63))));
+    }
+
+    #[test]
+    fn length_limits_are_the_shortest_and_longest_encodings() {
+        // 32 zero bytes are 32 characters; 32 0xff bytes are 44.
+        assert!(is_solana_address(&"1".repeat(32)));
+        assert!(!is_solana_address(&"1".repeat(31)));
+        assert!(!is_solana_address(&"1".repeat(33)));
+        let longest = bs58::encode([0xffu8; 32]).into_string();
+        assert_eq!(longest.len(), 44);
+        assert!(is_solana_address(&longest));
+        assert!(!is_solana_address(&format!("{longest}1")));
+        assert!(is_solana_signature(&"1".repeat(64)));
+        assert!(!is_solana_signature(&"1".repeat(63)));
+        let longest = bs58::encode([0xffu8; 64]).into_string();
+        assert_eq!(longest.len(), 88);
+        assert!(is_solana_signature(&longest));
+        assert!(!is_solana_signature(&format!("{longest}1")));
     }
 
     #[test]

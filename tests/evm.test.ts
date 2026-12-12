@@ -3,11 +3,17 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as viem from "viem";
 import {
+  concatHex,
   encodeAbiParameters,
   encodeEventTopics,
   getAddress,
+  numberToHex,
   parseAbiParameters,
+  toEventSelector,
+  toFunctionHash,
+  toFunctionSelector,
   zeroAddress,
+  type AbiFunction,
   type Address,
   type Hex,
 } from "viem";
@@ -420,4 +426,59 @@ test("ignores EIP712DomainChanged, whose decoded arguments are undefined", () =>
   });
   expect(event.args).toBeUndefined();
   expect(decodeEvmGameEvent(deployment, log(topics as Hex[], "0x"))).toBeNull();
+});
+
+test("a chain ID is a safe integer from 1 up", () => {
+  for (const chainId of [1, 8453, Number.MAX_SAFE_INTEGER])
+    expect(creationDigest({ ...deployment, chainId }, request)).toMatch(
+      /^0x[0-9a-f]{64}$/,
+    );
+  for (const chainId of [
+    0,
+    -1,
+    1.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ]) {
+    let message = "";
+    try {
+      creationDigest({ ...deployment, chainId }, request);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe("Invalid EVM chain ID");
+  }
+});
+
+test("a public join sends deadline 0 and an empty signature", () => {
+  const word = (value: number) => numberToHex(value, { size: 32 });
+  expect(joinGameTransaction(deployment, id).data).toBe(
+    concatHex([
+      toFunctionSelector("joinGame(bytes32,uint256,bytes)"),
+      id,
+      word(0), // deadline
+      word(0x60), // where the signature starts
+      word(0), // signature length
+    ]),
+  );
+});
+
+test("ignores logs whose first topic is a Timba function or error, not an event", () => {
+  const events = new Set<Hex>(
+    timbaAbi
+      .filter((item) => item.type === "event")
+      .map((item) => toEventSelector(item)),
+  );
+  const others = timbaAbi.filter(
+    (item) => item.type === "function" || item.type === "error",
+  );
+  expect(events.size).toBe(14);
+  expect(others.length).toBe(59);
+  for (const item of others) {
+    // The same hash an event with this name and these inputs would have.
+    const topic = toFunctionHash(item as unknown as AbiFunction);
+    expect(events.has(topic)).toBe(false);
+    expect(decodeEvmGameEvent(deployment, log([topic], "0x"))).toBeNull();
+  }
 });

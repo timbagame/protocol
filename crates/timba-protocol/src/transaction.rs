@@ -681,6 +681,48 @@ mod tests {
         }
     }
 
+    /// A legacy message with one instruction. `length` is the shortvec of its data length.
+    fn message_with_data(length: &[u8], data_len: usize) -> Vec<u8> {
+        let mut bytes = vec![1u8, 0, 0, 1];
+        bytes.extend_from_slice(&[7; 32]);
+        bytes.extend_from_slice(&[9; 32]);
+        bytes.extend_from_slice(&[1, 0, 0]);
+        bytes.extend_from_slice(length);
+        bytes.resize(bytes.len() + data_len, 5);
+        bytes
+    }
+
+    #[test]
+    fn shortvec_lengths_stop_at_u16_max() {
+        let read = |bytes: &[u8]| {
+            let mut cursor = Cursor { data: bytes, pos: 0 };
+            cursor.short_u16().map(|value| (value, cursor.pos)).map_err(|error| error.to_string())
+        };
+        assert_eq!(read(&[0x00]), Ok((0, 1)));
+        assert_eq!(read(&[0x7f]), Ok((127, 1)));
+        assert_eq!(read(&[0x80, 0x01]), Ok((128, 2)));
+        assert_eq!(read(&[0xff, 0x7f]), Ok((16_383, 2)));
+        assert_eq!(read(&[0x80, 0x80, 0x01]), Ok((16_384, 3)));
+        // 65 535 is the largest length, 65 536 is one too many.
+        assert_eq!(read(&[0xff, 0xff, 0x03]), Ok((65_535, 3)));
+        assert_eq!(read(&[0x80, 0x80, 0x04]), Err("Invalid shortvec length".into()));
+        assert_eq!(read(&[0xff, 0xff, 0x7f]), Err("Invalid shortvec length".into()));
+        // A third byte that asks for a fourth.
+        assert_eq!(read(&[0x80, 0x80, 0x80, 0x00]), Err("Invalid shortvec length".into()));
+        assert_eq!(read(&[]), Err("Unexpected end of transaction data".into()));
+        assert_eq!(read(&[0x80]), Err("Unexpected end of transaction data".into()));
+        assert_eq!(read(&[0x80, 0x80]), Err("Unexpected end of transaction data".into()));
+
+        // The same limits through the message decoder.
+        let largest = LegacyMessage::deserialize(&message_with_data(&[0xff, 0xff, 0x03], 65_535)).unwrap();
+        assert_eq!(largest.instructions[0].data, vec![5; 65_535]);
+        assert_eq!(largest.serialize(), message_with_data(&[0xff, 0xff, 0x03], 65_535));
+        assert_eq!(
+            LegacyMessage::deserialize(&message_with_data(&[0x80, 0x80, 0x04], 65_536)).unwrap_err().to_string(),
+            "Invalid shortvec length"
+        );
+    }
+
     #[test]
     fn rejects_versioned_messages() {
         assert_eq!(LegacyMessage::deserialize(&[0x80, 1, 0, 0]).unwrap_err(), TransactionError::UnsupportedVersion(0));

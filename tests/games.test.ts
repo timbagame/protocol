@@ -291,3 +291,212 @@ test("lifecycle rejects invalid buffers and does not permit joining a full game"
     );
   }
 });
+
+/** The exact message of the error `run` throws. */
+function messageOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof Error) return error.message;
+    throw error;
+  }
+  throw new Error("Expected an error");
+}
+
+test("each rejection says what is wrong", () => {
+  expect(
+    messageOf(() =>
+      observeSolanaGame(solana, null, { gameKey: "wrong", outcome: "closed" }),
+    ),
+  ).toBe("Terminal event belongs to another game");
+  expect(
+    messageOf(() =>
+      observeSolanaGame(solana, { ...solanaAccount, ticketsCount: 3 }),
+    ),
+  ).toBe("Participant count mismatch");
+  expect(
+    messageOf(() =>
+      observeSolanaGame(solana, {
+        ...solanaAccount,
+        gameType: 2 as Game["gameType"],
+      }),
+    ),
+  ).toBe("Unknown game type");
+  expect(
+    messageOf(() => observeEvmGame(evm, { ...evmAccount, gameType: 2 })),
+  ).toBe("Unknown game type");
+  expect(
+    messageOf(() => observeEvmGame(evm, { ...evmAccount, status: 4 })),
+  ).toBe("Unknown game status");
+  expect(
+    messageOf(() =>
+      normalizeEvmMembership(evm, {
+        name: "PlayerJoined",
+        gameId: "0xabd",
+        player: key,
+        index: 0n,
+      }),
+    ),
+  ).toBe("Event belongs to another game");
+  expect(
+    messageOf(() =>
+      gameLifecycle(observeEvmGame(evm, evmAccount).game!, -1n, 1n),
+    ),
+  ).toBe("Invalid time or buffer");
+});
+
+test("lifecycle accepts time zero and the smallest buffer", () => {
+  const game = observeEvmGame(evm, evmAccount).game!;
+  expect(gameLifecycle(game, 0n, 1n)).toEqual({
+    expired: false,
+    recoveryAt: 1101n,
+    canJoin: true,
+    canSettle: false,
+    canRefund: false,
+  });
+});
+
+test("participant indexes are the safe integers from 0 up", () => {
+  const joined = (index: bigint) =>
+    normalizeEvmMembership(evm, {
+      name: "PlayerJoined",
+      gameId: "0xabc",
+      player: key,
+      index,
+    });
+  const refunded = (removedIndex: bigint) =>
+    normalizeEvmMembership(evm, {
+      name: "PlayerRefunded",
+      gameId: "0xabc",
+      player: key,
+      removedIndex,
+      movedParticipant: key,
+    });
+  const max = BigInt(Number.MAX_SAFE_INTEGER);
+  for (const membership of [joined, refunded]) {
+    expect(membership(0n).index).toBe(0);
+    expect(membership(1n).index).toBe(1);
+    expect(membership(max - 1n).index).toBe(Number.MAX_SAFE_INTEGER - 1);
+    expect(membership(max).index).toBe(Number.MAX_SAFE_INTEGER);
+    for (const index of [
+      -1n,
+      max + 1n,
+      max + 2n,
+      -max,
+      1n << 64n,
+      -(1n << 64n),
+    ])
+      expect(messageOf(() => membership(index))).toBe(
+        "Invalid participant index",
+      );
+  }
+  const solanaJoined = (ticketIndex: number) =>
+    normalizeSolanaMembership(solana, {
+      name: "PlayerJoined",
+      data: {
+        gameKey: key,
+        player: key,
+        ticketIndex,
+        ticketsCount: 1,
+        totalAmount: 100n,
+        lastSlot: 51n,
+        timestamp: 1110n,
+      },
+    });
+  expect(solanaJoined(0).index).toBe(0);
+  expect(solanaJoined(Number.MAX_SAFE_INTEGER).index).toBe(
+    Number.MAX_SAFE_INTEGER,
+  );
+  for (const index of [
+    -1,
+    0.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ])
+    expect(messageOf(() => solanaJoined(index))).toBe(
+      "Invalid participant index",
+    );
+});
+
+test("only a refund names a moved participant, and only the zero address means none", () => {
+  const joinedData = {
+    gameKey: key,
+    player: key,
+    ticketIndex: 2,
+    ticketsCount: 3,
+    totalAmount: 100n,
+    lastSlot: 51n,
+    timestamp: 1110n,
+  };
+  expect(
+    normalizeSolanaMembership(solana, {
+      name: "PlayerJoined",
+      data: joinedData,
+    }),
+  ).toStrictEqual({
+    reference: solana,
+    kind: "joined",
+    player: key,
+    index: 2,
+    movedParticipant: null,
+  });
+  // A joined event never moves anyone, whatever else its data carries.
+  expect(
+    normalizeSolanaMembership(solana, {
+      name: "PlayerJoined",
+      data: { ...joinedData, movedParticipant: key } as typeof joinedData,
+    }).movedParticipant,
+  ).toBeNull();
+  expect(
+    normalizeSolanaMembership(solana, {
+      name: "PlayerRefunded",
+      data: { ...joinedData, movedParticipant: null },
+    }),
+  ).toStrictEqual({
+    reference: solana,
+    kind: "refunded",
+    player: key,
+    index: 2,
+    movedParticipant: null,
+  });
+  expect(
+    normalizeEvmMembership(evm, {
+      name: "PlayerJoined",
+      gameId: "0xABC",
+      player: key,
+      index: 2n,
+    }),
+  ).toStrictEqual({
+    reference: evm,
+    kind: "joined",
+    player: key,
+    index: 2,
+    movedParticipant: null,
+  });
+  const moved = (movedParticipant: string) =>
+    normalizeEvmMembership(evm, {
+      name: "PlayerRefunded",
+      gameId: "0xabc",
+      player: key,
+      removedIndex: 1n,
+      movedParticipant,
+    }).movedParticipant;
+  const zero = `0x${"0".repeat(40)}`;
+  expect(moved(zero)).toBeNull();
+  expect(moved(zero.toUpperCase())).toBeNull();
+  for (const address of [
+    `0x${"0".repeat(39)}1`,
+    `0x1${"0".repeat(39)}`,
+    // The zero address is the whole text, not a part of it.
+    `${zero}1`,
+    `${zero}0`,
+    `1${zero}`,
+    `0x${zero}`,
+    `0x${"0".repeat(39)}`,
+    `${zero}\n`,
+    "",
+  ])
+    expect(moved(address)).toBe(address);
+});

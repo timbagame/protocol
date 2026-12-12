@@ -44,6 +44,11 @@ fn registry() -> Vec<(&'static str, &'static Schema)> {
         ("TokenPolicySchema.effectiveAt", &Schema::DateTime),
         ("GenerateHashRequestSchema.gameType", &Schema::Optional(&Schema::TrimLower { min: 1, max: 128 })),
         ("VerifiedGameSchema.explorerUrl", &Schema::Url),
+        ("PaginationQuerySchema.limit", &Schema::CoerceInteger { min: 1, max: 100, default: Some(50) }),
+        (
+            "PaginationQuerySchema.offset",
+            &Schema::CoerceInteger { min: 0, max: 9_007_199_254_740_991, default: Some(0) },
+        ),
         ("BackfillCommitRequestSchema", &indexer::BACKFILL_COMMIT_REQUEST),
         ("BackfillConflictResponseSchema", &indexer::BACKFILL_CONFLICT_RESPONSE),
         ("BackfillRetryableErrorSchema", &indexer::BACKFILL_RETRYABLE_ERROR),
@@ -183,7 +188,7 @@ fn schemas_match_zod() {
     let fixtures = fixtures();
     let schemas = fixtures["schemas"].as_object().unwrap();
     // `schema(name)` below fails for any fixture without a Rust schema.
-    assert_eq!(schemas.len(), 82, "every zod schema has a fixture");
+    assert_eq!(schemas.len(), 84, "every zod schema has a fixture");
     let mut checked = 0;
     for (name, fixture) in schemas {
         let schema = schema(name);

@@ -9,7 +9,7 @@ import {
 } from "@solana/kit";
 import { format } from "prettier";
 import { httpFixtures } from "./rust-http-fixtures.ts";
-import { games, evmFixtures } from "./fixtures/rust-games.ts";
+import { games, evmFixtures, shortvec } from "./fixtures/rust-games.ts";
 import * as v2 from "../src/contracts/v0.2.0/generated/index.ts";
 import * as v3 from "../src/contracts/v0.3.0/generated/index.ts";
 import {
@@ -172,6 +172,7 @@ const fixtures: Record<string, () => Promise<unknown>> = {
   "complete.json": complete,
   "evm.json": evmFixtures,
   "games.json": games,
+  "shortvec.json": shortvec,
   "http.json": async () => httpFixtures(),
 };
 const check = Bun.argv.includes("--check");

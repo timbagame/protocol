@@ -1,9 +1,15 @@
 // Pure builders shared by the fixture generator and Bun parity tests.
-import { address } from "@solana/kit";
+import {
+  address,
+  getShortU16Decoder,
+  getShortU16Encoder,
+  type ReadonlyUint8Array,
+} from "@solana/kit";
 import {
   encodeAbiParameters,
   encodeEventTopics,
   getAbiItem,
+  toFunctionHash,
   type Hex,
   type Abi,
 } from "viem";
@@ -146,12 +152,66 @@ export async function evmFixtures() {
       previousOwner: EVM_CREATOR,
       newOwner: EVM_PLAYER,
     }),
+    // The largest participant index, and moved participants one bit away from the zero address.
+    log("PlayerJoined", {
+      gameId: GAME_ID,
+      player: EVM_PLAYER,
+      index: BigInt(Number.MAX_SAFE_INTEGER),
+      entryBlock: 77n,
+    }),
+    ...[`0x${"0".repeat(39)}1`, `0x1${"0".repeat(39)}`].map(
+      (movedParticipant) =>
+        log("PlayerRefunded", {
+          gameId: GAME_ID,
+          player: EVM_PLAYER,
+          amount: 500n,
+          removedIndex: BigInt(Number.MAX_SAFE_INTEGER),
+          movedParticipant,
+        }),
+    ),
+    // The first topic is the hash of a function, which is not an event of the contract.
+    {
+      eventName: "joinGame (a function, not an event)",
+      address: DEPLOYMENT.address,
+      topics: [toFunctionHash("joinGame(bytes32,uint256,bytes)")],
+      data: "0x" as Hex,
+    },
   ].map((entry) => ({
     ...entry,
     decoded: evm.decodeEvmGameEvent(DEPLOYMENT, {
       ...entry,
       chainId: DEPLOYMENT.chainId,
     }),
+  }));
+  // Logs both sides must reject, with the same message.
+  const rejectedLogs = [
+    log("PlayerJoined", {
+      gameId: GAME_ID,
+      player: EVM_PLAYER,
+      index: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
+      entryBlock: 77n,
+    }),
+    log("PlayerRefunded", {
+      gameId: GAME_ID,
+      player: EVM_PLAYER,
+      amount: 500n,
+      removedIndex: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
+      movedParticipant: EVM_CREATOR,
+    }),
+    log("PlayerJoined", {
+      gameId: GAME_ID,
+      player: EVM_PLAYER,
+      index: 2n ** 256n - 1n,
+      entryBlock: 77n,
+    }),
+  ].map((entry) => ({
+    ...entry,
+    ...outcome(() =>
+      evm.decodeEvmGameEvent(DEPLOYMENT, {
+        ...entry,
+        chainId: DEPLOYMENT.chainId,
+      }),
+    ),
   }));
   return plain({
     deployment: DEPLOYMENT,
@@ -172,7 +232,42 @@ export async function evmFixtures() {
       5,
     ),
     logs,
+    rejectedLogs,
   });
+}
+
+/** `@solana/kit` shortvec lengths: what it writes for a length, and what it reads from bytes. */
+export async function shortvec() {
+  const hex = (bytes: ReadonlyUint8Array) => Buffer.from(bytes).toString("hex");
+  return {
+    encoded: [0, 1, 127, 128, 16_383, 16_384, 65_534, 65_535].map((value) => [
+      value,
+      hex(getShortU16Encoder().encode(value)),
+    ]),
+    // null: kit rejects the bytes.
+    decoded: [
+      "00",
+      "7f",
+      "8001",
+      "ff7f",
+      "808001",
+      "feff03",
+      "ffff03",
+      "808004",
+      "ffff04",
+      "ffff7f",
+      "8000",
+      "808000",
+      "80808000",
+      "80808001",
+      "ffffff01",
+    ].map((bytes) => {
+      const { ok } = outcome(() =>
+        getShortU16Decoder().decode(Buffer.from(bytes, "hex")),
+      );
+      return [bytes, ok ?? null];
+    }),
+  };
 }
 
 /** Runs `run`, recording either its result or the thrown message. */

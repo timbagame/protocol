@@ -2372,7 +2372,7 @@ dependencies = [
 
 [[package]]
 name = "timba-protocol"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",

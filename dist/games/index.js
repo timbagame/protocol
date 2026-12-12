@@ -78,9 +78,7 @@ export function gameLifecycle(game, now, buffer) {
     };
 }
 function safeIndex(value) {
-    if (typeof value === "bigint" &&
-        (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)))
-        throw new Error("Invalid participant index");
+    // A bigint outside 0 to Number.MAX_SAFE_INTEGER converts to a number that fails the check below.
     const index = Number(value);
     if (!Number.isSafeInteger(index) || index < 0)
         throw new Error("Invalid participant index");

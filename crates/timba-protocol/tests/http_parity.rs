@@ -44,6 +44,8 @@ fn registry() -> Vec<(&'static str, &'static Schema)> {
         ("TokenPolicySchema.effectiveAt", &Schema::DateTime),
         ("GenerateHashRequestSchema.gameType", &Schema::Optional(&Schema::TrimLower { min: 1, max: 128 })),
         ("VerifiedGameSchema.explorerUrl", &Schema::Url),
+        ("PaginationQuerySchema.limit", field(&indexer::PAGINATION_QUERY, "limit")),
+        ("PaginationQuerySchema.offset", field(&indexer::PAGINATION_QUERY, "offset")),
         ("BackfillCommitRequestSchema", &indexer::BACKFILL_COMMIT_REQUEST),
         ("BackfillConflictResponseSchema", &indexer::BACKFILL_CONFLICT_RESPONSE),
         ("BackfillRetryableErrorSchema", &indexer::BACKFILL_RETRYABLE_ERROR),
@@ -99,6 +101,12 @@ fn registry() -> Vec<(&'static str, &'static Schema)> {
         ("CompletedGameNotificationResponseSchema", &bot::COMPLETED_GAME_NOTIFICATION_RESPONSE),
         ("CompletedGameNotificationSchema", &bot::COMPLETED_GAME_NOTIFICATION),
     ]
+}
+
+/// The schema of one field of an object schema, so its primitive runs on the edge values too.
+fn field(object: &'static Schema, key: &str) -> &'static Schema {
+    let Schema::Object(shape) = object else { panic!("{key}: not an object schema") };
+    &shape.iter().find(|(name, _)| *name == key).unwrap_or_else(|| panic!("no field {key}")).1
 }
 
 fn schema(name: &str) -> &'static Schema {
@@ -183,7 +191,7 @@ fn schemas_match_zod() {
     let fixtures = fixtures();
     let schemas = fixtures["schemas"].as_object().unwrap();
     // `schema(name)` below fails for any fixture without a Rust schema.
-    assert_eq!(schemas.len(), 82, "every zod schema has a fixture");
+    assert_eq!(schemas.len(), 84, "every zod schema has a fixture");
     let mut checked = 0;
     for (name, fixture) in schemas {
         let schema = schema(name);

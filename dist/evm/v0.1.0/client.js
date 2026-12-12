@@ -88,6 +88,7 @@ export function joinGameTransaction(deployment, gameId, authorization) {
         args: [
             gameId,
             authorization?.deadline ?? 0n,
+            // Stryker disable next-line StringLiteral: viem encodes "" as the same empty bytes as "0x".
             authorization?.signature ?? "0x",
         ],
     }));

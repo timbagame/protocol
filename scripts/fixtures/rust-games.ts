@@ -258,6 +258,8 @@ export async function shortvec() {
       "ffff7f",
       "8000",
       "808000",
+      "8100",
+      "ff8000",
       "80808000",
       "80808001",
       "ffffff01",

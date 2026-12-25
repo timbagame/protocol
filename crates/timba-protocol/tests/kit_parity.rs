@@ -130,7 +130,7 @@ fn compact_lengths_match_kit() {
         assert_eq!(bytes, hex(case[1].as_str().unwrap()), "{value}");
     }
     let decoded = fixture["decoded"].as_array().unwrap();
-    assert_eq!(decoded.len(), 15);
+    assert_eq!(decoded.len(), 17);
     // The largest length kit reads is the largest one it writes.
     assert!(decoded.iter().any(|case| case[0] == "ffff03" && case[1] == 65_535));
     assert!(decoded.iter().any(|case| case[0] == "808004" && case[1].is_null()));

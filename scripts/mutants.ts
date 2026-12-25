@@ -188,10 +188,15 @@ export function lived(
   return { rows: left.map(([, , row]) => row), total };
 }
 
-function git(...args: string[]): string {
-  const result = spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
+/** Git's output, however long: a regenerated dist/ alone makes a diff longer than the default 1 MB limit. */
+export function git(...args: string[]): string {
+  const result = spawnSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: Infinity,
+  });
   if (result.status !== 0)
-    throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    throw new Error(`git ${args.join(" ")}: ${result.error ?? result.stderr}`);
   return result.stdout;
 }
 

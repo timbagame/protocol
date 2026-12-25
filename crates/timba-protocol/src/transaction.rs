@@ -89,13 +89,14 @@ impl<'a> Cursor<'a> {
         Ok(self.take(1)?[0])
     }
 
+    /// A length has one valid encoding: like Solana and kit, this rejects a last byte that adds nothing.
     fn short_u16(&mut self) -> Result<usize, DecodeError> {
         let mut value = 0usize;
         for i in 0..3 {
             let byte = self.u8()?;
             value |= ((byte & 0x7f) as usize) << (7 * i);
             if byte & 0x80 == 0 {
-                if value > u16::MAX as usize {
+                if value > u16::MAX as usize || (i > 0 && byte == 0) {
                     return Err(DecodeError::new("Invalid shortvec length"));
                 }
                 return Ok(value);

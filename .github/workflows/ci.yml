@@ -74,9 +74,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check parity fixtures
         run: bun run check:rust-fixtures
-      - name: Install Rust toolchain
-        # Installs the channel and components pinned in rust-toolchain.toml.
-        run: rustup toolchain install
+      - name: Set up Rust
+        uses: ./.github/actions/rust
       - name: Install Cargo tools
         # Downloads the versions pinned in mise.toml. A cache would not be faster.
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2

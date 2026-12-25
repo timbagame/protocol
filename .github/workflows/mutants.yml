@@ -17,6 +17,7 @@ on:
       - .cargo/mutants.toml
       - coverage-scope.json
       - stryker.conf.mjs
+      - .github/actions/rust/action.yml
       - .github/workflows/mutants.yml
   schedule:
     # Off the hour, when GitHub starts scheduled runs late.
@@ -61,7 +62,7 @@ jobs:
           changed=$(git diff --name-only HEAD^1 HEAD)
           has() { grep -Eq "$1" <<< "$changed" && echo true || echo false; }
           echo "typescript=$(has '^(src/|scripts/|coverage-scope\.json$|stryker\.conf\.mjs$|\.github/workflows/mutants\.yml$)')" >> "$GITHUB_OUTPUT"
-          echo "rust=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/mutants\.toml$|scripts/mutants-rust\.sh$|\.github/workflows/mutants\.yml$)')" >> "$GITHUB_OUTPUT"
+          echo "rust=$(has '^(crates/|Cargo\.(toml|lock)$|\.cargo/mutants\.toml$|scripts/mutants-rust\.sh$|\.github/actions/rust/|\.github/workflows/mutants\.yml$)')" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   typescript:
@@ -111,9 +112,8 @@ jobs:
         with:
           # The merge commit and its first parent, the base branch.
           fetch-depth: 2
-      - name: Install Rust toolchain
-        # Installs the channel and components pinned in rust-toolchain.toml.
-        run: rustup toolchain install
+      - name: Set up Rust
+        uses: ./.github/actions/rust
       - name: Restore Cargo cache
         # The weekly run on main saves this cache and the next one.
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -136,7 +136,7 @@ jobs:
         run: scripts/mutants-rust.sh diff HEAD^1 --out build/mutants
       - name: Try one part of everything
         run: |
-          if git diff --quiet HEAD^1 -- .cargo/mutants.toml scripts/mutants-rust.sh .github/workflows/mutants.yml; then
+          if git diff --quiet HEAD^1 -- .cargo/mutants.toml scripts/mutants-rust.sh .github/actions/rust .github/workflows/mutants.yml; then
             echo "The setup didn't change."
           else
             scripts/mutants-rust.sh shard 0/64 --out build/mutants-part
@@ -242,9 +242,8 @@ jobs:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Rust toolchain
-        # Installs the channel and components pinned in rust-toolchain.toml.
-        run: rustup toolchain install
+      - name: Set up Rust
+        uses: ./.github/actions/rust
       - name: Restore Cargo cache
         # The weekly run on main saves this cache and the next one.
         id: cargo

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   changedRanges,
+  git,
   instrumentRanges,
   inScope,
   lived,
@@ -156,4 +157,10 @@ test("crossing nodes are instrumented whole and owned only by their start lines"
   expect(
     lived(report, [{ file: "src/a.ts", from: 3, to: 4 }]).rows,
   ).toHaveLength(1);
+});
+
+test("a diff longer than the default 1 MB output limit is read whole", () => {
+  const long = "alias.long=!head -c 2000000 /dev/zero | tr '\\0' x";
+  expect(git("-c", long, "long")).toHaveLength(2_000_000);
+  expect(() => git("no-such-command")).toThrow("no-such-command");
 });

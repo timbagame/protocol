@@ -1,4 +1,5 @@
-# Tools CI installs. Renovate updates these versions by itself.
+# Tools CI installs, as the projects' own release builds. Renovate updates these versions,
+# and mise.lock, by itself.
 [tools]
-"cargo:cargo-llvm-cov" = "0.9.4"
-"cargo:cargo-audit" = "0.23.0"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+"aqua:rustsec/rustsec/cargo-audit" = "0.23.0"
